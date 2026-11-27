@@ -1,0 +1,39 @@
+# Python & Virtualenv
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/*.tsbuildinfo
+frontend/next-env.d.ts
+npm-debug.log*
+
+# Secrets & Environment
+.env
+.env.*
+backend/.env
+frontend/.env*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Databases & Local Ephemeral Uploads
+*.db
+*.sqlite
+*.sqlite3
+backend/devsecops_enterprise.db
+backend/uploads/*
+!backend/uploads/vulnerable_app.py
+!backend/uploads/sql_statements.py
+
+# OS / IDE
+.DS_Store
+Thumbs.db

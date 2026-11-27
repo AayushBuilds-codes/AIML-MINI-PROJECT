@@ -1,0 +1,144 @@
+import os
+import sys
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BACKEND_DIR))
+
+import main  # noqa: E402
+
+client = TestClient(main.app)
+
+
+def test_full_end_to_end_multi_account_cache_and_cloud_vault():
+    # 1. Health & Auth Config
+    health = client.get("/health/db")
+    assert health.status_code == 200
+    assert health.json()["status"] == "healthy"
+
+    cfg = client.get("/auth/config")
+    assert cfg.status_code == 200
+    assert "google_oauth_enabled" in cfg.json()
+
+    # 2. Register Account A & Account B
+    email_a = f"alice_{os.getpid()}@auraborealis.dev"
+    email_b = f"bob_{os.getpid()}@auraborealis.dev"
+
+    reg_a = client.post("/auth/register", json={"name": "Alice", "email": email_a, "password": "Password123!"})
+    assert reg_a.status_code == 200
+    token_a = reg_a.json()["token"]
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+
+    reg_b = client.post("/auth/register", json={"name": "Bob", "email": email_b, "password": "Password123!"})
+    assert reg_b.status_code == 200
+    token_b = reg_b.json()["token"]
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+
+    # 3. Account A scans vulnerable snippet
+    vuln_code = (
+        'import sqlite3\n'
+        'API_KEY = "sk_live_test_secret_987654321"\n'
+        'def get_u(u):\n'
+        '    q = f"SELECT * FROM users WHERE name = \'{u}\'"\n'
+        '    return q\n'
+    )
+    scan_a1 = client.post("/scan/snippet", json={"filename": "app.py", "code": vuln_code}, headers=headers_a)
+    assert scan_a1.status_code == 200
+    data_a1 = scan_a1.json()
+    assert data_a1["alerts_found"] >= 2
+    scan_id_a = data_a1["scan_id"]
+
+    # 4. Rescan identical code -> should hit L1 Cache Memory
+    scan_a2 = client.post("/scan/snippet", json={"filename": "app.py", "code": vuln_code}, headers=headers_a)
+    assert scan_a2.status_code == 200
+    assert scan_a2.json()["cache_hit"] is True
+
+    # 5. Account Isolation: Account B must NOT see Account A's scans or alerts
+    scans_b = client.get("/scans", headers=headers_b)
+    assert scans_b.status_code == 200
+    assert all(s["scan_id"] != scan_id_a for s in scans_b.json()["scans"])
+
+    activate_forbidden = client.post(f"/scans/{scan_id_a}/activate", headers=headers_b)
+    assert activate_forbidden.status_code == 404
+
+    # 6. Queue, Patch Generation, Validation, and Approval for Account A
+    q_res = client.get(f"/alerts/queue?scan_id={scan_id_a}", headers=headers_a)
+    assert q_res.status_code == 200
+    queue = q_res.json()["queue"]
+    assert len(queue) >= 2
+    first_alert_id = queue[0]["alert_id"]
+
+    gen_res = client.post(f"/patches/generate?alert_id={first_alert_id}", headers=headers_a)
+    assert gen_res.status_code == 200
+    patch_id = gen_res.json()["patch_id"]
+
+    val_res = client.post(f"/patches/validate?patch_id={patch_id}", headers=headers_a)
+    assert val_res.status_code == 200
+
+    # Custom patch test + approval
+    custom_res = client.post(
+        "/patches/custom",
+        json={"alert_id": first_alert_id, "replacement_code": 'API_KEY = os.getenv("API_KEY", "")'},
+        headers=headers_a,
+    )
+    assert custom_res.status_code == 200
+    custom_patch_id = custom_res.json()["patch"]["patch_id"]
+
+    dec_res = client.post(f"/reviews/decision?patch_id={custom_patch_id}&decision=approve", headers=headers_a)
+    assert dec_res.status_code == 200
+    assert dec_res.json()["final_status"] == "Approved_By_Human"
+
+    # 7. Cloud Vault Offload + Transparent Hydration on Compare & Download
+    offload = client.post(f"/cloud/offload/{scan_id_a}", headers=headers_a)
+    assert offload.status_code == 200
+    assert offload.json()["cloud"]["artifact_count"] >= 1
+
+    comp = client.get(f"/files/compare?scan_id={scan_id_a}", headers=headers_a)
+    assert comp.status_code == 200
+    assert "original_code" in comp.json() and len(comp.json()["original_code"]) > 0
+
+    sarif = client.get(f"/files/export?format=sarif&scan_id={scan_id_a}", headers=headers_a)
+    assert sarif.status_code == 200
+    assert '"version": "2.1.0"' in sarif.text
+
+    # 8. Cache Stats check
+    cache_stats = client.get("/cache/stats", headers=headers_a)
+    assert cache_stats.status_code == 200
+    assert cache_stats.json()["cache"]["hits"] >= 1
+
+    # 9. Dynamic RAG + LLM Assistant & Dynamic Training
+    train_res = client.post(
+        "/assistant/train",
+        json={
+            "title": "Internal Token Rotation Policy",
+            "category": "Security Policy",
+            "content": "All Aura service tokens must rotate every 24 hours via Vault.",
+            "keywords": "token rotation policy vault 24 hours",
+        },
+        headers=headers_a,
+    )
+    assert train_res.status_code == 200
+    learned_id = train_res.json()["entry"]["entry_id"]
+
+    chat_res = client.post(
+        "/assistant/chat",
+        json={"message": "What is our internal token rotation policy?", "current_page": "/"},
+        headers=headers_a,
+    )
+    assert chat_res.status_code == 200
+    chat_data = chat_res.json()
+    assert len(chat_data["content"]) > 10
+    assert any(s["entry_id"] == learned_id for s in chat_data["sources"])
+
+    fb_res = client.post(
+        "/assistant/feedback",
+        json={"msg_id": chat_data["msg_id"], "rating": 1},
+        headers=headers_a,
+    )
+    assert fb_res.status_code == 200
+
+    # Clean up learned test entry & test scans
+    client.delete(f"/assistant/knowledge/{learned_id}", headers=headers_a)
+    client.delete(f"/scans/{scan_id_a}", headers=headers_a)
+    client.delete(f"/scans/{scan_a2.json()['scan_id']}", headers=headers_a)

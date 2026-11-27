@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #060913;
+  --bg-panel: #0b1120;
+  --bg-elevated: #11192c;
+  --border-hairline: rgba(148, 163, 184, 0.14);
+  --border-active: rgba(45, 212, 191, 0.42);
+  --aura-teal: #2dd4bf;
+  --aura-cyan: #38bdf8;
+  --aura-violet: #a78bfa;
+}
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: #e2e8f0;
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html,
+body {
+  background: var(--bg-canvas);
+  color: #e2e8f0;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Restrained Aura Borealis surface hierarchy */
+.surface-panel {
+  background: rgba(11, 17, 32, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-hairline);
+}
+
+.surface-elevated {
+  background: rgba(17, 25, 44, 0.92);
+  border: 1px solid var(--border-hairline);
+}
+
+.aura-horizon-line {
+  background: linear-gradient(
+    90deg,
+    rgba(45, 212, 191, 0) 0%,
+    rgba(45, 212, 191, 0.55) 28%,
+    rgba(56, 189, 248, 0.65) 55%,
+    rgba(167, 139, 250, 0.5) 80%,
+    rgba(167, 139, 250, 0) 100%
+  );
+}
+
+.aura-btn-primary {
+  background: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+  border: 1px solid rgba(94, 234, 212, 0.35);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: filter 140ms ease, border-color 140ms ease;
+}
+
+.aura-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+  border-color: rgba(94, 234, 212, 0.6);
+}
+
+/* Minimal crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060913;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(45, 212, 191, 0.42);
+}

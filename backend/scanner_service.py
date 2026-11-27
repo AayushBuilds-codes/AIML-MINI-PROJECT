@@ -1,0 +1,274 @@
+# backend/scanner_service.py
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, List, Tuple, Any
+
+try:
+    from language_service import detect_language
+    from cache_service import cache_memory
+except ModuleNotFoundError:
+    from backend.language_service import detect_language
+    from backend.cache_service import cache_memory
+
+
+SAST_PATTERNS: List[Dict[str, Any]] = [
+    {
+        "rule_id": "HARDCODED_CREDENTIAL",
+        "cwe": "CWE-798",
+        "severity": "HIGH",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(
+            r"""(?i)(secret|api[_-]?key|password|passwd|pwd|token|auth_key|aws_.*key|stripe_.*key)\s*[:=]\s*['"][A-Za-z0-9_\-!@#$%^&*+=/.]{6,}['"]"""
+        ),
+        "description": "Hardcoded credential or API secret detected in source code. Move secrets to environment variables or a secrets manager.",
+    },
+    {
+        "rule_id": "SQL_INJECTION_FORMAT",
+        "cwe": "CWE-89",
+        "severity": "CRITICAL",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(
+            r"""(?i)(SELECT|INSERT|UPDATE|DELETE|WITH)\b.*(\$\{[^}]+\}|\{[^}]+\}|%\s*s|'\s*\+\s*|\+\s*['"])"""
+        ),
+        "description": "Potential SQL injection via dynamic string interpolation or concatenation. Use parameterized queries instead.",
+    },
+    {
+        "rule_id": "COMMAND_INJECTION_EXEC",
+        "cwe": "CWE-78",
+        "severity": "CRITICAL",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(
+            r"""(?i)\b(exec|execSync|os\.system|subprocess\.(run|Popen|call))\s*\(.*(shell\s*=\s*True|`|\$\{|\+|f['"])"""
+        ),
+        "description": "Unsanitized input passed to an OS shell execution primitive. Avoid shell=True and pass explicit argument arrays.",
+    },
+    {
+        "rule_id": "CODE_INJECTION_EVAL",
+        "cwe": "CWE-94",
+        "severity": "HIGH",
+        "confidence": "HIGH",
+        "languages": {"python", "javascript", "typescript", "php", "ruby"},
+        "regex": re.compile(r"""(?<!\.)\b(eval|new\s+Function)\s*\("""),
+        "description": "Dynamic code execution via eval()/Function() can allow arbitrary code execution. Replace with safe parsing (e.g. ast.literal_eval or JSON.parse).",
+    },
+    {
+        "rule_id": "REFLECTED_XSS_HTML",
+        "cwe": "CWE-79",
+        "severity": "HIGH",
+        "confidence": "MEDIUM",
+        "languages": {"javascript", "typescript", "python", "php", "html"},
+        "regex": re.compile(r"""(innerHTML\s*=|dangerouslySetInnerHTML|\$\{[^}]*(name|input|query|user|param)[^}]*\}|<h1[^>]*>\s*\$\{)"""),
+        "description": "Potential Cross-Site Scripting (XSS) from rendering unescaped user input inside HTML.",
+    },
+    {
+        "rule_id": "PATH_TRAVERSAL_FS",
+        "cwe": "CWE-22",
+        "severity": "HIGH",
+        "confidence": "MEDIUM",
+        "languages": {"javascript", "typescript", "python", "java", "go", "php"},
+        "regex": re.compile(r"""(?i)(readFile|readFileSync|sendFile|open)\s*\(.*(\$\{|f['"]|\+\s*filename|\+\s*file|\+\s*path)"""),
+        "description": "Potential Path Traversal when constructing file paths from user-controlled filenames. Canonicalize and enforce base-directory containment.",
+    },
+    {
+        "rule_id": "WEAK_HASH_CRYPTO",
+        "cwe": "CWE-327",
+        "severity": "MEDIUM",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(r"""(?i)(createHash\s*\(\s*['"](md5|sha1)['"]\)|hashlib\.(md5|sha1)\s*\()"""),
+        "description": "Use of broken or weak cryptographic hash algorithm (MD5/SHA-1). Migrate to bcrypt, Argon2, scrypt, or SHA-256+ with salt.",
+    },
+    {
+        "rule_id": "INSECURE_DESERIALIZATION",
+        "cwe": "CWE-502",
+        "severity": "HIGH",
+        "confidence": "HIGH",
+        "languages": {"python"},
+        "regex": re.compile(r"""\b(pickle\.loads|pickle\.load|yaml\.load\s*\([^)]*(?!Loader=yaml\.SafeLoader))"""),
+        "description": "Insecure deserialization can lead to remote code execution. Use json.loads or yaml.safe_load.",
+    },
+    {
+        "rule_id": "TLS_VERIFICATION_DISABLED",
+        "cwe": "CWE-295",
+        "severity": "MEDIUM",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(r"""(verify\s*=\s*False|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true)"""),
+        "description": "TLS certificate verification is disabled, exposing traffic to MitM attacks.",
+    },
+]
+
+
+def _severity(result, scanner):
+    if scanner == "Bandit":
+        return str(result.get("issue_severity", "MEDIUM")).upper()
+    extra = result.get("extra") or {}
+    metadata = extra.get("metadata") or {}
+    severity = str(extra.get("severity") or metadata.get("severity") or "MEDIUM").upper()
+    if severity not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}:
+        return "MEDIUM"
+    return severity
+
+
+def _cwe(result, scanner):
+    if scanner == "Bandit":
+        issue_cwe = result.get("issue_cwe") or {}
+        return f"CWE-{issue_cwe.get('id', 'Unknown')}"
+    extra = result.get("extra") or {}
+    metadata = extra.get("metadata") or {}
+    cwes = metadata.get("cwe") or metadata.get("cwe-id") or []
+    if isinstance(cwes, list) and cwes:
+        first = str(cwes[0])
+    elif cwes:
+        first = str(cwes)
+    else:
+        first = "Unknown"
+    return first if first.startswith("CWE-") else f"CWE-{first}"
+
+
+def _built_in_sast_scan(text: str, language_id: str) -> List[Dict[str, Any]]:
+    findings: List[Dict[str, Any]] = []
+    lines = text.splitlines()
+    for idx, line_text in enumerate(lines, start=1):
+        stripped = line_text.strip()
+        if not stripped or stripped.startswith(("#", "//", "/*", "*")):
+            continue
+        for rule in SAST_PATTERNS:
+            allowed_langs = rule["languages"]
+            if allowed_langs is not None and language_id not in allowed_langs:
+                continue
+            if rule["regex"].search(line_text):
+                findings.append({
+                    "scanner": "AuraSAST",
+                    "rule_id": rule["rule_id"],
+                    "cwe": rule["cwe"],
+                    "line": idx,
+                    "raw_severity": rule["severity"],
+                    "confidence": rule["confidence"],
+                    "description": rule["description"],
+                    "code_snippet": stripped[:240],
+                })
+    return findings
+
+
+def _find_executable(name: str) -> str | None:
+    found = shutil.which(name)
+    if found:
+        return found
+    for ext in (f"{name}.exe", name):
+        candidate = Path(sys.executable).with_name(ext)
+        if candidate.exists():
+            return str(candidate)
+    return None
+
+
+def scan_file(file_path: str, original_filename: str = "") -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
+    """
+    Scans a source file using Hybrid SAST (Bandit / Semgrep + Built-in AuraSAST)
+    backed by L1/L2 Cache Memory keyed by file content SHA-256.
+    Returns (language_info, findings_list, cache_hit).
+    """
+    with open(file_path, "rb") as source:
+        content = source.read()
+
+    content_hash = hashlib.sha256(content).hexdigest()
+    language = detect_language(original_filename or file_path, content)
+    language_id = language["language_id"]
+    cache_key = f"{content_hash}:{language_id}"
+
+    cached = cache_memory.get(cache_key, namespace="scan")
+    if cached is not None:
+        return cached["language"], cached["findings"], True
+
+    text = content.decode("utf-8", errors="ignore")
+    lines = text.splitlines()
+    alerts: List[Dict[str, Any]] = []
+    seen_keys = set()
+
+    def _add_alert(item: Dict[str, Any]):
+        line_no = max(1, int(item.get("line") or 1))
+        dedupe_key = (line_no, item.get("cwe"))
+        if dedupe_key in seen_keys:
+            return
+        seen_keys.add(dedupe_key)
+        if not item.get("code_snippet") and 0 < line_no <= len(lines):
+            item["code_snippet"] = lines[line_no - 1].strip()[:240]
+        alerts.append(item)
+
+    # 1. Bandit for Python
+    bandit_executable = _find_executable("bandit")
+    if language_id == "python" and bandit_executable:
+        try:
+            result = subprocess.run(
+                [bandit_executable, "-r", file_path, "-f", "json"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            data = json.loads(result.stdout or '{"results": []}')
+            for finding in data.get("results", []):
+                line_no = finding.get("line_number") or 1
+                _add_alert({
+                    "scanner": "Bandit",
+                    "rule_id": finding.get("test_id") or "Bandit-Finding",
+                    "cwe": _cwe(finding, "Bandit"),
+                    "line": line_no,
+                    "raw_severity": _severity(finding, "Bandit"),
+                    "confidence": str(finding.get("issue_confidence") or "MEDIUM").upper(),
+                    "description": finding.get("issue_text") or "Bandit static analysis security finding.",
+                    "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
+                })
+        except Exception:
+            pass
+
+    # 2. Semgrep if installed (for non-Python or supplemental coverage)
+    semgrep_executable = _find_executable("semgrep")
+    if language_id != "python" and semgrep_executable:
+        try:
+            result = subprocess.run(
+                [
+                    semgrep_executable,
+                    "scan",
+                    "--config=auto",
+                    "--json",
+                    "--no-git-ignore",
+                    "--quiet",
+                    file_path,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            data = json.loads(result.stdout or '{"results": []}')
+            for finding in data.get("results", []):
+                start = finding.get("start") or {}
+                line_no = start.get("line") or 1
+                extra = finding.get("extra") or {}
+                _add_alert({
+                    "scanner": "Semgrep",
+                    "rule_id": finding.get("check_id") or "Semgrep-Finding",
+                    "cwe": _cwe(finding, "Semgrep"),
+                    "line": line_no,
+                    "raw_severity": _severity(finding, "Semgrep"),
+                    "confidence": str(extra.get("confidence") or "MEDIUM").upper(),
+                    "description": extra.get("message") or "Semgrep rule violation.",
+                    "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
+                })
+        except Exception:
+            pass
+
+    # 3. Built-in AuraSAST fast multi-language pattern engine (always runs for high coverage)
+    for finding in _built_in_sast_scan(text, language_id):
+        _add_alert(finding)
+
+    alerts.sort(key=lambda a: a["line"])
+    cache_memory.set(cache_key, {"language": language, "findings": alerts}, namespace="scan", ttl=1800)
+    return language, alerts, False
