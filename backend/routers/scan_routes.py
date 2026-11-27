@@ -31,7 +31,11 @@ from scanner_service import scan_file
 router = APIRouter(tags=["scans"])
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
-UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+SAMPLE_DIR = Path(__file__).resolve().parent.parent / "uploads"
+if os.getenv("VERCEL") or os.getenv("VERCEL_ENV"):
+    UPLOAD_DIR = Path("/tmp/aura_uploads")
+else:
+    UPLOAD_DIR = SAMPLE_DIR
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_CODE_EXTENSIONS = {
@@ -250,9 +254,9 @@ def supported_languages():
 def list_sample_files():
     samples = []
     for name, title, path in [
-        ("vulnerable_app.py", "Python Auth & SQLi Sample", UPLOAD_DIR / "vulnerable_app.py"),
+        ("vulnerable_app.py", "Python Auth & SQLi Sample", SAMPLE_DIR / "vulnerable_app.py"),
         ("payment-gateway-service.js", "Node.js Payment Gateway Sample", ROOT_DIR / "payment-gateway-service.js"),
-        ("sql_statements.py", "SQLAlchemy Injection Corpus", UPLOAD_DIR / "sql_statements.py"),
+        ("sql_statements.py", "SQLAlchemy Injection Corpus", SAMPLE_DIR / "sql_statements.py"),
     ]:
         if path.exists():
             code = path.read_text(encoding="utf-8", errors="replace")

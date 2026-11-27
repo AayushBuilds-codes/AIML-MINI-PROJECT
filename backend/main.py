@@ -52,7 +52,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(auth_routes.router)
-app.include_router(scan_routes.router)
-app.include_router(vault_routes.router)
-app.include_router(assistant_routes.router)
+for _router in (auth_routes.router, scan_routes.router, vault_routes.router, assistant_routes.router):
+    app.include_router(_router)
+    app.include_router(_router, prefix="/api", include_in_schema=False)

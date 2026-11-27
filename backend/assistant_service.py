@@ -10,9 +10,6 @@ Dynamic RAG + LLM Assistant Service for Aura Security Website.
 import json
 from typing import Any, Dict, List, Optional
 
-import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 from sqlalchemy.orm import Session
 
 try:
@@ -20,11 +17,13 @@ try:
     from cache_service import cache_memory
     from cloud_storage_service import get_account_cloud_stats
     from llm_client import generate_text
+    from text_ml import cosine_sim, tfidf_vectors
 except ModuleNotFoundError:
     from backend import models
     from backend.cache_service import cache_memory
     from backend.cloud_storage_service import get_account_cloud_stats
     from backend.llm_client import generate_text
+    from backend.text_ml import cosine_sim, tfidf_vectors
 
 
 DEFAULT_WEBSITE_KNOWLEDGE: List[Dict[str, str]] = [
@@ -165,11 +164,14 @@ def retrieve_relevant_knowledge(
 
     corpus = [f"{e.title} {e.category} {e.keywords or ''} {e.content}" for e in entries]
     try:
-        vectorizer = TfidfVectorizer(stop_words="english")
-        matrix = vectorizer.fit_transform(corpus + [query])
-        sims = cosine_similarity(matrix[-1], matrix[:-1]).flatten()
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.metrics.pairwise import cosine_similarity
+        matrix = TfidfVectorizer(stop_words="english").fit_transform(corpus + [query])
+        sims = [float(x) for x in cosine_similarity(matrix[-1], matrix[:-1]).flatten()]
     except Exception:
-        sims = np.zeros(len(entries))
+        vecs = tfidf_vectors(corpus + [query])
+        q_vec = vecs[-1]
+        sims = [cosine_sim(q_vec, doc_vec) for doc_vec in vecs[:-1]]
 
     query_tokens = {t.lower() for t in query.split() if len(t) > 2}
     scored = []

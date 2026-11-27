@@ -24,22 +24,26 @@ def _issue_session(db: Session, response: Response, user: models.User, action: s
     return token
 
 
-def _upsert_env_vars(env_path: Path, updates: dict[str, str]):
-    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
-    seen: set[str] = set()
-    output: list[str] = []
-    for line in lines:
-        if "=" in line and not line.lstrip().startswith("#"):
-            key = line.split("=", 1)[0].strip()
-            if key in updates:
-                output.append(f"{key}={updates[key]}")
-                seen.add(key)
-                continue
-        output.append(line)
-    for key, val in updates.items():
-        if key not in seen:
-            output.append(f"{key}={val}")
-    env_path.write_text("\n".join(output) + "\n", encoding="utf-8")
+def _upsert_env_vars(env_path: Path, updates: dict[str, str]) -> bool:
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+        seen: set[str] = set()
+        output: list[str] = []
+        for line in lines:
+            if "=" in line and not line.lstrip().startswith("#"):
+                key = line.split("=", 1)[0].strip()
+                if key in updates:
+                    output.append(f"{key}={updates[key]}")
+                    seen.add(key)
+                    continue
+            output.append(line)
+        for key, val in updates.items():
+            if key not in seen:
+                output.append(f"{key}={val}")
+        env_path.write_text("\n".join(output) + "\n", encoding="utf-8")
+        return True
+    except OSError:
+        return False
 
 
 @router.get("/config")

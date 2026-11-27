@@ -15,8 +15,19 @@ import type {
   KnowledgeEntryItem,
 } from "./types";
 
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+export function getApiUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
+  if (configured) return configured;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host !== "localhost" && host !== "127.0.0.1") {
+      return "/api";
+    }
+  }
+  return "http://127.0.0.1:8000";
+}
+
+export const API_URL = getApiUrl();
 
 const TOKEN_STORAGE_KEY = "aura_auth_token";
 const CLIENT_CACHE_PREFIX = "aura_cache_v1:";
@@ -146,7 +157,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${getApiUrl()}${path}`, {
     ...init,
     headers,
     credentials: "include",
@@ -477,7 +488,7 @@ export const api = {
     const params = new URLSearchParams();
     if (scanId) params.set("scan_id", String(scanId));
     if (token) params.set("token", token);
-    return `${API_URL}/files/download?${params.toString()}`;
+    return `${getApiUrl()}/files/download?${params.toString()}`;
   },
 
   exportReportUrl: (format: "json" | "sarif" | "markdown", scanId?: number) => {
@@ -485,13 +496,13 @@ export const api = {
     const params = new URLSearchParams({ format });
     if (scanId) params.set("scan_id", String(scanId));
     if (token) params.set("token", token);
-    return `${API_URL}/files/export?${params.toString()}`;
+    return `${getApiUrl()}/files/export?${params.toString()}`;
   },
 
   downloadCloudArtifactUrl: (artifactId: number) => {
     const token = getStoredToken();
     const params = new URLSearchParams();
     if (token) params.set("token", token);
-    return `${API_URL}/cloud/artifacts/${artifactId}/download?${params.toString()}`;
+    return `${getApiUrl()}/cloud/artifacts/${artifactId}/download?${params.toString()}`;
   },
 };
