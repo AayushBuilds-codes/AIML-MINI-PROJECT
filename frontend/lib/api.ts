@@ -247,7 +247,12 @@ export const api = {
     apiFetch<{ status: string }>(`/assistant/knowledge/${entryId}`, { method: "DELETE" }),
 
   register: async (name: string, email: string, password: string) => {
-    const res = await apiFetch<{ status: string; token: string; user: UserProfile }>("/auth/register", {
+    const res = await apiFetch<{
+      status: string;
+      token: string;
+      recovery_key?: string;
+      user: UserProfile;
+    }>("/auth/register", {
       method: "POST",
       body: JSON.stringify({ name, email, password }),
     });
@@ -255,6 +260,23 @@ export const api = {
     clientCache.clearAll();
     return res;
   },
+
+  forgotPassword: (email: string) =>
+    apiFetch<{ status: string; email_otp_sent: boolean; message: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: (email: string, recoveryCode: string, newPassword: string) =>
+    apiFetch<{ status: string; message: string }>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ email, recovery_code: recoveryCode, new_password: newPassword }),
+    }),
+
+  regenerateRecoveryKey: () =>
+    apiFetch<{ status: string; recovery_key: string }>("/auth/recovery-key/regenerate", {
+      method: "POST",
+    }),
 
   login: async (email: string, password: string) => {
     const res = await apiFetch<{ status: string; token: string; user: UserProfile }>("/auth/login", {

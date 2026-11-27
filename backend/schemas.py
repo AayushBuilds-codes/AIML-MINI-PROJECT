@@ -7,12 +7,22 @@ from datetime import datetime
 class RegisterRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=80)
     email: str = Field(..., min_length=5, max_length=160)
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=160)
+    recovery_code: str = Field(..., min_length=6, max_length=64)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class GoogleAuthRequest(BaseModel):

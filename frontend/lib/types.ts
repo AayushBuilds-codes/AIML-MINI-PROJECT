@@ -6,6 +6,7 @@ export type UserProfile = {
   auth_provider: "local" | "google" | "demo";
   role: string;
   cloud_tier: string;
+  has_recovery_key?: boolean;
   preferences_json?: string;
   created_at?: string | null;
   last_login_at?: string | null;
@@ -14,10 +15,14 @@ export type UserProfile = {
 export type AuthConfig = {
   google_oauth_enabled: boolean;
   google_client_id: string | null;
+  email_otp_enabled?: boolean;
   storage_info: {
     environment: string;
     db_provider: string;
     cloud_db_configured: boolean;
+    cloud_db_source?: string | null;
+    cloud_db_error?: string | null;
+    is_vercel?: boolean;
   };
 };
 

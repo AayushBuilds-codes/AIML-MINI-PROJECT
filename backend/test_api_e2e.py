@@ -34,7 +34,20 @@ def test_full_end_to_end_multi_account_cache_and_cloud_vault():
     reg_a = client.post("/auth/register", json={"name": "Alice", "email": email_a, "password": "Password123!"})
     assert reg_a.status_code == 200
     token_a = reg_a.json()["token"]
+    recovery_key_a = reg_a.json()["recovery_key"]
+    assert recovery_key_a.startswith("AURA-")
     headers_a = {"Authorization": f"Bearer {token_a}"}
+
+    # Weak password rejected
+    assert client.post("/auth/register", json={"name": "Weak", "email": "weak@test.dev", "password": "short"}).status_code in (400, 422)
+
+    # Forgot + Reset password using Backup Recovery Key
+    fp = client.post("/auth/forgot-password", json={"email": email_a})
+    assert fp.status_code == 200
+    rp = client.post("/auth/reset-password", json={"email": email_a, "recovery_code": recovery_key_a, "new_password": "NewPassword99!"})
+    assert rp.status_code == 200
+    login_new = client.post("/auth/login", json={"email": email_a, "password": "NewPassword99!"})
+    assert login_new.status_code == 200
 
     reg_b = client.post("/auth/register", json={"name": "Bob", "email": email_b, "password": "Password123!"})
     assert reg_b.status_code == 200

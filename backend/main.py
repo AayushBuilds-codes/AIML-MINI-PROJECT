@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
@@ -19,25 +19,37 @@ Base.metadata.create_all(bind=engine)
 
 
 def _run_schema_migrations():
-    if engine.url.get_backend_name() != "sqlite":
-        return
-    with engine.begin() as connection:
-        alert_cols = {row[1] for row in connection.execute(text("PRAGMA table_info(alerts)"))}
-        for col, ddl in [
-            ("language", "ALTER TABLE alerts ADD COLUMN language VARCHAR"),
-            ("start_line", "ALTER TABLE alerts ADD COLUMN start_line INTEGER"),
-            ("end_line", "ALTER TABLE alerts ADD COLUMN end_line INTEGER"),
-            ("user_id", "ALTER TABLE alerts ADD COLUMN user_id INTEGER"),
-            ("scan_id", "ALTER TABLE alerts ADD COLUMN scan_id INTEGER"),
-            ("description", "ALTER TABLE alerts ADD COLUMN description TEXT"),
-            ("code_snippet", "ALTER TABLE alerts ADD COLUMN code_snippet TEXT"),
-        ]:
-            if col not in alert_cols:
-                connection.execute(text(ddl))
+    backend = engine.url.get_backend_name()
+    migrations = {
+        "alerts": [
+            ("language", "VARCHAR"),
+            ("start_line", "INTEGER"),
+            ("end_line", "INTEGER"),
+            ("user_id", "INTEGER"),
+            ("scan_id", "INTEGER"),
+            ("description", "TEXT"),
+            ("code_snippet", "TEXT"),
+        ],
+        "patch_candidates": [("explanation", "TEXT")],
+        "users": [
+            ("recovery_key_hash", "VARCHAR"),
+            ("reset_otp_hash", "VARCHAR"),
+            ("reset_otp_expires_at", "TIMESTAMP"),
+            ("failed_login_attempts", "INTEGER DEFAULT 0"),
+            ("locked_until", "TIMESTAMP"),
+        ],
+    }
 
-        patch_cols = {row[1] for row in connection.execute(text("PRAGMA table_info(patch_candidates)"))}
-        if "explanation" not in patch_cols:
-            connection.execute(text("ALTER TABLE patch_candidates ADD COLUMN explanation TEXT"))
+    with engine.begin() as connection:
+        for table, cols in migrations.items():
+            if backend == "sqlite":
+                existing = {row[1] for row in connection.execute(text(f"PRAGMA table_info({table})"))}
+                for col, col_type in cols:
+                    if col not in existing:
+                        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
+            else:
+                for col, col_type in cols:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {col_type}"))
 
 
 _run_schema_migrations()
@@ -51,6 +63,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
 
 for _router in (auth_routes.router, scan_routes.router, vault_routes.router, assistant_routes.router):
     app.include_router(_router)

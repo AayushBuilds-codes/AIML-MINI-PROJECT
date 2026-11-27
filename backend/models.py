@@ -20,6 +20,11 @@ class User(Base):
     role = Column(String, default="Security Engineer", nullable=False)
     cloud_tier = Column(String, default="Aura Cloud Vault", nullable=False)
     preferences_json = Column(Text, default='{"auto_offload_cold_data": true, "cache_ttl_seconds": 900, "theme": "aura-borealis"}')
+    recovery_key_hash = Column(String, nullable=True)
+    reset_otp_hash = Column(String, nullable=True)
+    reset_otp_expires_at = Column(DateTime(timezone=True), nullable=True)
+    failed_login_attempts = Column(Integer, default=0, nullable=False)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     last_login_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

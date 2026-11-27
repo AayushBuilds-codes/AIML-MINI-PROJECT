@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, AlertTriangle, XCircle, RefreshCw, KeyRound, Save } from "lucide-react";
+import { CheckCircle2, AlertTriangle, XCircle, RefreshCw, KeyRound, Save, ShieldCheck, Copy, Check } from "lucide-react";
 import type { AuthConfig, SystemCheckResponse, UserProfile } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
@@ -24,6 +24,8 @@ export function SettingsView({ user, onUserUpdated }: SettingsViewProps) {
 
   const [sysCheck, setSysCheck] = useState<SystemCheckResponse | null>(null);
   const [checking, setChecking] = useState(true);
+  const [newRecoveryKey, setNewRecoveryKey] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   const runCheck = async () => {
     setChecking(true);
@@ -133,6 +135,57 @@ export function SettingsView({ user, onUserUpdated }: SettingsViewProps) {
               {savingProfile ? "Saving..." : "Save Profile"}
             </button>
           </form>
+        </section>
+
+        <section className="surface-panel rounded-xl p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+              <ShieldCheck className="h-4 w-4 text-teal-300" />
+              Account Recovery & Cloud DB
+            </h2>
+            <span className="font-mono text-[10px] text-slate-400">
+              {authConfig?.storage_info?.db_provider === "cloud_postgres" ? "CLOUD POSTGRES" : "EPHEMERAL / LOCAL"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-slate-400">
+            {authConfig?.storage_info?.db_provider === "cloud_postgres"
+              ? `Connected via ${authConfig.storage_info.cloud_db_source || "DATABASE_URL"}.`
+              : "Set DATABASE_URL or POSTGRES_URL in Vercel Environment Variables for persistent cloud accounts."}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await api.regenerateRecoveryKey();
+                  setNewRecoveryKey(res.recovery_key);
+                  pushToast("Recovery key rotated", "Save your new backup recovery key.", "success");
+                } catch (err) {
+                  pushToast("Error", err instanceof Error ? err.message : "Failed", "error");
+                }
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-teal-400/50"
+            >
+              Generate New Recovery Key
+            </button>
+          </div>
+          {newRecoveryKey && (
+            <div className="mt-3 flex items-center justify-between rounded-lg border border-teal-400/35 bg-slate-950 px-3 py-2 font-mono text-xs text-teal-200">
+              <span>{newRecoveryKey}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(newRecoveryKey);
+                  setCopiedKey(true);
+                  setTimeout(() => setCopiedKey(false), 1800);
+                }}
+                className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-[10px] text-slate-200"
+              >
+                {copiedKey ? <Check className="h-3 w-3 text-teal-300" /> : <Copy className="h-3 w-3" />}
+                {copiedKey ? "Copied" : "Copy"}
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="surface-panel rounded-xl p-5">
