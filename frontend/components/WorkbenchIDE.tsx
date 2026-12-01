@@ -466,7 +466,7 @@ export function WorkbenchIDE({
                     setEditingPatchId(null);
                   }}
                   className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition ${
-                    isSelected ? "bg-teal-500/10" : "hover:bg-white/[0.025]"
+                    isSelected ? "bg-teal-500/12" : "bg-transparent hover:bg-white/[0.04]"
                   }`}
                 >
                   <span

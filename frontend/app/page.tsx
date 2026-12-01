@@ -427,7 +427,7 @@ export default function DashboardPage() {
       )}
 
       {user && !isSignalView && (
-        <div className="rounded-lg border border-[var(--border)] bg-[#0b1120] p-4 text-slate-200 [&_.surface-panel]:border-slate-800 [&_.surface-panel]:bg-[#0f172a] [&_.surface-panel]:text-slate-200">
+        <div className="dark-workbench rounded-lg border border-[var(--border)] bg-[#0b1120] p-4 text-slate-200">
           {activeSection === "workbench" && (
             <WorkbenchIDE
               scan={activeScan}

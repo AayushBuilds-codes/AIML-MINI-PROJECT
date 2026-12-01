@@ -91,16 +91,31 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.surface-panel {
-  background: var(--card);
-  color: var(--card-foreground);
-  border: 1px solid var(--border);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-}
+@layer components {
+  .surface-panel {
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
 
-.surface-elevated {
-  background: var(--muted);
-  border: 1px solid var(--border);
+  .surface-elevated {
+    background: var(--muted);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+  }
+
+  .dark-workbench {
+    color-scheme: dark;
+    --card: #0f172a;
+    --card-foreground: #e2e8f0;
+    --foreground: #e2e8f0;
+    --muted: #111827;
+    --muted-foreground: #94a3b8;
+    --border: #1e293b;
+    --primary: #0d9488;
+    --primary-foreground: #ffffff;
+  }
 }
 
 .aura-btn-primary {
