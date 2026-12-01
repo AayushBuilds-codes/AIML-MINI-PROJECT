@@ -38,7 +38,21 @@ JWT_ALGORITHM = "HS256"
 SESSION_COOKIE_NAME = "aura_session"
 TOKEN_EXPIRE_HOURS = 72
 IS_HTTPS = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip() or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID", "").strip() or "devsecops-e5b1a"
 _RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def get_firebase_web_config() -> Dict[str, str]:
+    config = {
+        "apiKey": os.getenv("NEXT_PUBLIC_FIREBASE_API_KEY", "").strip() or os.getenv("FIREBASE_API_KEY", "").strip(),
+        "authDomain": os.getenv("NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", "").strip() or f"{FIREBASE_PROJECT_ID}.firebaseapp.com",
+        "projectId": FIREBASE_PROJECT_ID,
+        "storageBucket": os.getenv("NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET", "").strip() or f"{FIREBASE_PROJECT_ID}.firebasestorage.app",
+        "messagingSenderId": os.getenv("NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID", "").strip(),
+        "appId": os.getenv("NEXT_PUBLIC_FIREBASE_APP_ID", "").strip(),
+        "measurementId": os.getenv("NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID", "").strip(),
+    }
+    return {k: v for k, v in config.items() if v}
 
 
 def validate_password_strength(password: str):
@@ -159,18 +173,118 @@ def extract_token_from_request(request: Request) -> Optional[str]:
     return request.query_params.get("token")
 
 
+def verify_firebase_id_token(id_token_str: str) -> Dict[str, Any]:
+    if not id_token_str or not id_token_str.strip():
+        raise HTTPException(status_code=400, detail="Missing Firebase ID token.")
+    try:
+        info = google_id_token.verify_firebase_token(
+            id_token_str.strip(),
+            google_requests.Request(),
+            audience=FIREBASE_PROJECT_ID,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid Firebase ID token: {exc}")
+
+    uid = info.get("user_id") or info.get("sub")
+    email = (info.get("email") or "").strip().lower()
+    if not uid or not email:
+        raise HTTPException(status_code=401, detail="Firebase token is missing user email or UID.")
+
+    firebase_meta = info.get("firebase") or {}
+    sign_in_provider = firebase_meta.get("sign_in_provider") or "password"
+    return {
+        "uid": uid,
+        "email": email,
+        "email_verified": bool(info.get("email_verified")),
+        "name": info.get("name") or email.split("@")[0],
+        "picture": info.get("picture"),
+        "sign_in_provider": sign_in_provider,
+    }
+
+
+def get_or_create_firebase_user(
+    db: Session,
+    info: Dict[str, Any],
+    preferred_name: Optional[str] = None,
+) -> tuple[models.User, bool]:
+    email = info["email"].strip().lower()
+    user = db.query(models.User).filter(
+        (models.User.google_sub == info["uid"]) | (models.User.email == email)
+    ).first()
+
+    provider_label = "google" if info.get("sign_in_provider") == "google.com" else "firebase"
+    created = user is None
+    if created:
+        _, recovery_hash = generate_recovery_key()
+        user = models.User(
+            email=email,
+            name=(preferred_name or info.get("name") or email.split("@")[0]).strip(),
+            avatar_url=info.get("picture"),
+            auth_provider=provider_label,
+            google_sub=info["uid"],
+            recovery_key_hash=recovery_hash,
+            role="Security Analyst",
+            cloud_tier="Firebase Auth · Cloud Vault",
+        )
+        db.add(user)
+    else:
+        user.auth_provider = provider_label
+        user.google_sub = user.google_sub or info["uid"]
+        user.avatar_url = info.get("picture") or user.avatar_url
+        if preferred_name and preferred_name.strip():
+            user.name = preferred_name.strip()
+        elif info.get("name"):
+            user.name = info["name"]
+        user.last_login_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(user)
+    return user, created
+
+
 def get_optional_user(request: Request, db: Session = Depends(get_db)) -> Optional[models.User]:
     token = extract_token_from_request(request)
     if not token:
         return None
     payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
+    if payload and payload.get("sub"):
+        try:
+            user_id = int(payload["sub"])
+        except ValueError:
+            user_id = None
+        if user_id is not None:
+            user = db.query(models.User).filter(models.User.user_id == user_id).first()
+            if user:
+                return user
+
+        # Serverless cold-start resilience: rehydrate user from verified JWT claims if /tmp SQLite reset
+        claim_email = (payload.get("email") or "").strip().lower()
+        if claim_email:
+            existing = db.query(models.User).filter(models.User.email == claim_email).first()
+            if existing:
+                return existing
+            rehydrated = models.User(
+                email=claim_email,
+                name=(payload.get("name") or claim_email.split("@")[0]).strip(),
+                auth_provider=payload.get("provider") or "firebase",
+                role="Security Analyst",
+                cloud_tier="Firebase Auth · Cloud Vault",
+            )
+            db.add(rehydrated)
+            db.commit()
+            db.refresh(rehydrated)
+            return rehydrated
         return None
-    try:
-        user_id = int(payload["sub"])
-    except ValueError:
-        return None
-    return db.query(models.User).filter(models.User.user_id == user_id).first()
+
+    # Allow direct Firebase ID token as Bearer token
+    if token.count(".") == 2:
+        try:
+            fb_info = verify_firebase_id_token(token)
+            user, _ = get_or_create_firebase_user(db, fb_info)
+            return user
+        except HTTPException:
+            return None
+    return None
 
 
 def require_current_user(request: Request, db: Session = Depends(get_db)) -> models.User:

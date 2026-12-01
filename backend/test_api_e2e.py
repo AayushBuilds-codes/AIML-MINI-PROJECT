@@ -161,3 +161,53 @@ def test_full_end_to_end_multi_account_cache_and_cloud_vault():
     client.delete(f"/assistant/knowledge/{learned_id}", headers=headers_a)
     client.delete(f"/scans/{scan_id_a}", headers=headers_a)
     client.delete(f"/scans/{scan_a2.json()['scan_id']}", headers=headers_a)
+
+
+def test_firebase_auth_and_signal_sift_workspace(monkeypatch):
+    import auth_service
+
+    cfg = client.get("/auth/config")
+    assert cfg.status_code == 200
+    assert "firebase_project_id" in cfg.json()
+
+    # Invalid Firebase token is rejected
+    bad = client.post("/auth/firebase", json={"id_token": "x" * 30})
+    assert bad.status_code == 401
+
+    # Mock verified Firebase ID token
+    fb_email = f"fb_{os.getpid()}@auraborealis.dev"
+    monkeypatch.setattr(
+        auth_service.google_id_token,
+        "verify_firebase_token",
+        lambda token, req, audience=None: {
+            "user_id": f"fb-uid-{os.getpid()}",
+            "sub": f"fb-uid-{os.getpid()}",
+            "email": fb_email,
+            "email_verified": True,
+            "name": "Firebase Tester",
+            "firebase": {"sign_in_provider": "google.com"},
+        },
+    )
+
+    auth_res = client.post("/auth/firebase", json={"id_token": "mock.firebase.idtoken.payload"})
+    assert auth_res.status_code == 200
+    body = auth_res.json()
+    assert body["user"]["email"] == fb_email
+    assert body["user"]["auth_provider"] == "google"
+    headers = {"Authorization": f"Bearer {body['token']}"}
+
+    # Seed sample workspace & inspect Signal Sift overview
+    seed_res = client.post("/samples/seed-workspace", headers=headers)
+    assert seed_res.status_code == 200
+    assert seed_res.json()["seeded_count"] >= 1
+
+    ov = client.get("/workspace/overview", headers=headers)
+    assert ov.status_code == 200
+    ov_data = ov.json()
+    assert ov_data["summary"]["repositories_count"] >= 1
+    assert len(ov_data["findings"]) >= 1
+    assert ov_data["summary"]["patches_ready"] >= 1
+
+    # Clean up seeded scans
+    for repo in ov_data["repositories"]:
+        client.delete(f"/scans/{repo['scan_id']}", headers=headers)

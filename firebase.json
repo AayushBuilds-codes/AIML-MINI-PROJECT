@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "DevSecOps",
+        "supportEmail": "aayushagarwaltech@gmail.com",
+        "authorizedRedirectUris": [
+          "https://devsecops-e5b1a.firebaseapp.com/__/auth/handler",
+          "https://aiml-mini-project-ochre.vercel.app/__/auth/handler",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  }
+}

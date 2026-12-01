@@ -1,27 +1,45 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Shield,
+  LayoutDashboard,
+  ListFilter,
+  GitPullRequestDraft,
   TerminalSquare,
   History,
   Database,
   Activity,
-  Settings,
-  Command,
+  Bell,
   LogOut,
-  Download,
-  Wand2,
   Menu,
   X,
+  Command,
   Search,
-  CheckCircle2,
+  Wand2,
+  Download,
+  LogIn,
 } from "lucide-react";
-import type { UserProfile, CacheStats, CloudStats, ScanSummary } from "@/lib/types";
+import type {
+  UserProfile,
+  CacheStats,
+  CloudStats,
+  ScanSummary,
+  WorkspaceRepository,
+  AuditLogItem,
+} from "@/lib/types";
 import { api } from "@/lib/api";
-import { formatBytes } from "@/lib/utils";
 
-export type NavSection = "workbench" | "history" | "vault" | "console" | "settings";
+export type NavSection =
+  | "overview"
+  | "queue"
+  | "review"
+  | "workbench"
+  | "history"
+  | "vault"
+  | "console"
+  | "settings";
 
 type CommandAction = {
   id: string;
@@ -31,20 +49,35 @@ type CommandAction = {
 };
 
 type AppShellProps = {
-  user: UserProfile;
+  user: UserProfile | null;
   activeSection: NavSection;
   onSectionChange: (s: NavSection) => void;
   activeScan: ScanSummary | null;
+  repositories: WorkspaceRepository[];
+  duplicatesGrouped: number;
+  waitingForReview: number;
   alertsCount: number;
   fixedCount: number;
   scansCount: number;
   cacheStats: CacheStats | null;
   cloudStats: CloudStats | null;
-  onFixAll: () => void;
-  fixingAll: boolean;
-  onLogout: () => void;
+  auditLogs?: AuditLogItem[];
+  onFixAll?: () => void;
+  fixingAll?: boolean;
+  onLogout?: () => void;
   commands: CommandAction[];
   children: React.ReactNode;
+};
+
+const SECTION_LABELS: Record<NavSection, string> = {
+  overview: "Overview",
+  queue: "Alert queue",
+  review: "Patch review",
+  workbench: "Code scanner",
+  history: "Scan history",
+  vault: "Cache & cloud",
+  console: "Audit & telemetry",
+  settings: "Settings & checks",
 };
 
 export function AppShell({
@@ -52,13 +85,16 @@ export function AppShell({
   activeSection,
   onSectionChange,
   activeScan,
+  repositories,
+  duplicatesGrouped,
+  waitingForReview,
   alertsCount,
   fixedCount,
   scansCount,
   cacheStats,
-  cloudStats,
+  auditLogs = [],
   onFixAll,
-  fixingAll,
+  fixingAll = false,
   onLogout,
   commands,
   children,
@@ -66,6 +102,7 @@ export function AppShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
+  const [notifOpen, setNotifOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -75,49 +112,66 @@ export function AppShell({
         setPaletteQuery("");
       } else if (e.key === "Escape") {
         setPaletteOpen(false);
+        setNotifOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
+  const primaryNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
+    {
+      id: "overview",
+      label: "Overview",
+      icon: <LayoutDashboard className="h-4 w-4" />,
+    },
+    {
+      id: "queue",
+      label: "Alert queue",
+      icon: <ListFilter className="h-4 w-4" />,
+    },
+    {
+      id: "review",
+      label: "Patch review",
+      icon: <GitPullRequestDraft className="h-4 w-4" />,
+      badge: waitingForReview > 0 ? String(waitingForReview) : undefined,
+    },
+  ];
+
+  const toolsNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
     {
       id: "workbench",
-      label: "Workbench",
+      label: "Code scanner",
       icon: <TerminalSquare className="h-4 w-4" />,
       badge: alertsCount > 0 ? `${fixedCount}/${alertsCount}` : undefined,
     },
     {
       id: "history",
-      label: "Scan Registry",
+      label: "Scan history",
       icon: <History className="h-4 w-4" />,
       badge: scansCount > 0 ? String(scansCount) : undefined,
     },
     {
       id: "vault",
-      label: "Cache & Cloud",
+      label: "Cache & cloud",
       icon: <Database className="h-4 w-4" />,
       badge: cacheStats ? `${cacheStats.hit_rate_pct}%` : undefined,
     },
     {
       id: "console",
-      label: "Audit & Telemetry",
+      label: "Audit & checks",
       icon: <Activity className="h-4 w-4" />,
-    },
-    {
-      id: "settings",
-      label: "Settings & Checks",
-      icon: <Settings className="h-4 w-4" />,
     },
   ];
 
-  const initials = user.name
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const initials = user
+    ? user.name
+        .split(" ")
+        .map((p) => p[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "ST";
 
   const filteredCommands = commands.filter(
     (c) =>
@@ -127,231 +181,322 @@ export function AppShell({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#060913] text-slate-200">
-      {/* Mobile Sidebar Backdrop */}
+    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/35 backdrop-blur-xs md:hidden"
         />
       )}
 
-      {/* Left Navigation Rail */}
+      {/* Left Sidebar (232px) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-60 flex-col border-r border-slate-800/80 bg-[#090e1c]/95 backdrop-blur-xl transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] transition-transform md:static md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Workspace Header */}
-        <div className="flex h-12 items-center justify-between border-b border-slate-800/80 px-4">
+        <div className="flex h-14 items-center justify-between border-b border-[var(--sidebar-border)] px-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-teal-400/35 bg-teal-500/10">
-              <Shield className="h-3.5 w-3.5 text-teal-300" />
+            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] bg-white shadow-xs">
+              <Shield className="h-3.5 w-3.5 text-[var(--primary)]" />
             </div>
             <div className="leading-tight">
-              <span className="text-xs font-semibold tracking-tight text-white">Aura Engine</span>
-              <span className="ml-1.5 font-mono text-[10px] text-teal-400">2.0</span>
+              <p className="text-sm font-semibold tracking-tight text-slate-900">DevSecOps</p>
+              <p className="text-[11px] text-[var(--muted-foreground)]">Security workspace</p>
             </div>
           </div>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="rounded p-1 text-slate-400 hover:bg-slate-800 lg:hidden"
+            className="rounded p-1 text-slate-500 hover:bg-slate-200/60 md:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Navigation Links */}
-        <div className="flex-1 space-y-1 px-2.5 py-3">
-          <p className="px-2.5 pb-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-            Security Workspace
-          </p>
-          {navItems.map((item) => {
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  onSectionChange(item.id);
-                  setSidebarOpen(false);
-                }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-                  active
-                    ? "bg-teal-500/12 text-white ring-1 ring-teal-400/30"
-                    : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <span className={active ? "text-teal-300" : "text-slate-500"}>{item.icon}</span>
-                  {item.label}
-                </span>
-                {item.badge && (
-                  <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-300">
-                    {item.badge}
+        <nav aria-label="Workspace navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+          <div className="space-y-1">
+            <p className="px-2.5 pb-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Workspace
+            </p>
+            {primaryNav.map((item) => {
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSectionChange(item.id);
+                    setSidebarOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
+                    active
+                      ? "bg-[var(--sidebar-accent)] text-[var(--accent-foreground)]"
+                      : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    {item.icon}
+                    {item.label}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Live Telemetry & User Footer */}
-        <div className="space-y-3 border-t border-slate-800/80 p-3">
-          <div className="rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5 font-mono text-[10px]">
-            <div className="flex items-center justify-between text-slate-400">
-              <span className="flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
-                Engine Online
-              </span>
-              <span className="tabular-nums text-teal-300">
-                {cacheStats?.hit_rate_pct ?? 0}% cache
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-slate-500">
-              <span>Cloud Vault</span>
-              <span className="tabular-nums text-slate-300">
-                {formatBytes(cloudStats?.total_compressed_bytes ?? 0)}
-              </span>
-            </div>
+                  {item.badge && (
+                    <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums text-slate-700 ring-1 ring-[var(--border)]">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/50 px-2.5 py-2">
-            <div className="flex min-w-0 items-center gap-2">
-              {user.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={user.avatar_url}
-                  alt={user.name}
-                  className="h-6 w-6 rounded-full border border-teal-400/40 object-cover"
-                />
-              ) : (
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal-500/20 font-mono text-[10px] font-bold text-teal-200 ring-1 ring-teal-400/30">
-                  {initials}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="truncate text-xs font-medium text-slate-200">{user.name}</p>
-                <p className="truncate font-mono text-[10px] text-slate-500">{user.email}</p>
-              </div>
+          {user && (
+            <div className="space-y-1">
+              <p className="px-2.5 pb-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+                Tools & Vault
+              </p>
+              {toolsNav.map((item) => {
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSectionChange(item.id);
+                      setSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
+                      active
+                        ? "bg-[var(--sidebar-accent)] text-[var(--accent-foreground)]"
+                        : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      {item.icon}
+                      {item.label}
+                    </span>
+                    {item.badge && (
+                      <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[10px] font-medium tabular-nums text-slate-700 ring-1 ring-[var(--border)]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  onSectionChange("settings");
+                  setSidebarOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[13px] font-medium transition ${
+                  activeSection === "settings"
+                    ? "bg-[var(--sidebar-accent)] text-[var(--accent-foreground)]"
+                    : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900"
+                }`}
+              >
+                <span>Settings</span>
+              </button>
             </div>
-            <button
-              onClick={onLogout}
-              title="Sign out"
-              className="rounded p-1 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
+          )}
+
+          <div className="space-y-1.5">
+            <p className="px-2.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
+              Connected Sources
+            </p>
+            {repositories.length > 0 ? (
+              <div className="space-y-1 px-2.5">
+                {repositories.slice(0, 5).map((repo) => (
+                  <div
+                    key={repo.scan_id}
+                    className="flex items-center justify-between rounded-md border border-[var(--border)] bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="truncate font-mono text-[11px] text-slate-700">
+                      {repo.filename}
+                    </span>
+                    <span className="ml-2 shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
+                      {repo.alerts_count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="px-2.5 text-xs text-[var(--muted-foreground)]">
+                Sample repositories
+              </p>
+            )}
+          </div>
+        </nav>
+
+        {/* Bottom Noise Reduction Callout */}
+        <div className="border-t border-[var(--sidebar-border)] p-3">
+          <div className="rounded-md border border-[var(--border)] bg-white p-3">
+            <p className="text-xs font-semibold text-slate-900">Noise reduction</p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
+              {duplicatesGrouped} repeated signals grouped in this workspace.
+            </p>
           </div>
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Command Bar */}
-        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-3 border-b border-slate-800/80 bg-[#060913]/90 px-4 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--border)] bg-white/90 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded p-1.5 text-slate-400 hover:bg-slate-800 lg:hidden"
+              className="rounded p-1.5 text-slate-500 hover:bg-slate-100 md:hidden"
+              aria-label="Open navigation"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="flex min-w-0 items-center gap-2 font-mono text-xs">
-              <span className="hidden text-slate-500 sm:inline">{user.auth_provider}</span>
-              <span className="hidden text-slate-700 sm:inline">/</span>
-              <span className="truncate font-medium text-slate-200">
-                {activeScan ? activeScan.filename : "no-target-loaded"}
-              </span>
-              {activeScan && (
-                <span className="hidden rounded border border-slate-700/80 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
-                  {activeScan.language}
-                </span>
-              )}
-              {activeScan && (
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                    activeScan.security_score >= 85
-                      ? "bg-teal-500/15 text-teal-300"
-                      : activeScan.security_score >= 60
-                      ? "bg-amber-500/15 text-amber-300"
-                      : "bg-rose-500/15 text-rose-300"
-                  }`}
-                >
-                  Score {activeScan.security_score}
-                </span>
-              )}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[var(--muted-foreground)]">Workspace</span>
+              <span className="text-slate-300">/</span>
+              <span className="font-medium text-slate-900">{SECTION_LABELS[activeSection]}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                setPaletteOpen(true);
-                setPaletteQuery("");
-              }}
-              className="hidden items-center gap-2 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-xs text-slate-400 transition hover:border-slate-700 hover:text-slate-200 sm:inline-flex"
-            >
-              <Search className="h-3 w-3" />
-              <span>Commands</span>
-              <kbd className="rounded bg-slate-800 px-1 py-0.5 font-mono text-[10px] text-slate-400">
-                Ctrl+K
-              </kbd>
-            </button>
-
-            {activeScan && alertsCount > 0 && fixedCount < alertsCount && (
+          <div className="relative flex items-center gap-2.5">
+            {user && (
               <button
+                type="button"
+                onClick={() => {
+                  setPaletteOpen(true);
+                  setPaletteQuery("");
+                }}
+                className="hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 text-xs text-[var(--muted-foreground)] hover:text-slate-900 sm:inline-flex"
+              >
+                <Search className="h-3 w-3" />
+                <span>Commands</span>
+                <kbd className="rounded bg-white px-1 py-0.5 font-mono text-[10px] ring-1 ring-[var(--border)]">
+                  Ctrl+K
+                </kbd>
+              </button>
+            )}
+
+            {user && activeScan && alertsCount > 0 && fixedCount < alertsCount && onFixAll && (
+              <button
+                type="button"
                 onClick={onFixAll}
                 disabled={fixingAll}
-                className="aura-btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                className="aura-btn-primary hidden items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium disabled:opacity-50 sm:inline-flex"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 {fixingAll ? "Patching..." : "Fix All"}
               </button>
             )}
 
-            {activeScan && alertsCount > 0 && fixedCount === alertsCount && (
-              <span className="hidden items-center gap-1 rounded-md border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-xs font-medium text-teal-300 md:inline-flex">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Hardened
-              </span>
-            )}
-
-            {activeScan && (
+            {user && activeScan && (
               <a
                 href={api.downloadUrl(activeScan.scan_id)}
                 download
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
+                className="hidden items-center gap-1 rounded-md border border-[var(--border)] bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 lg:inline-flex"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Download</span>
+                <span>Export</span>
               </a>
+            )}
+
+            <span className="hidden rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 text-[11px] font-medium text-slate-700 sm:inline-flex">
+              {user
+                ? user.auth_provider === "demo"
+                  ? "Sample workspace"
+                  : `${user.auth_provider} · ${user.name}`
+                : "Sample workspace"}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setNotifOpen((v) => !v)}
+              aria-label="Notifications"
+              className="relative rounded-md border border-[var(--border)] bg-white p-1.5 text-slate-600 hover:bg-slate-50"
+            >
+              <Bell className="h-4 w-4" />
+              {auditLogs.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[var(--primary)]" />
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="surface-panel absolute top-11 right-0 z-50 w-72 rounded-lg p-3 shadow-lg">
+                <p className="text-xs font-semibold text-slate-900">Recent workspace activity</p>
+                <div className="mt-2 max-h-56 space-y-2 overflow-y-auto">
+                  {auditLogs.length === 0 ? (
+                    <p className="text-xs text-[var(--muted-foreground)]">No recent events yet.</p>
+                  ) : (
+                    auditLogs.slice(0, 6).map((log) => (
+                      <div key={log.log_id} className="rounded bg-[var(--muted)] p-2 text-[11px]">
+                        <p className="font-mono font-medium text-slate-800">{log.action}</p>
+                        {log.details && (
+                          <p className="mt-0.5 text-[var(--muted-foreground)]">{log.details}</p>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {user ? (
+              <div className="flex items-center gap-1.5">
+                <div
+                  title={`${user.name} (${user.email})`}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] font-mono text-[11px] font-semibold text-[var(--accent-foreground)] ring-1 ring-teal-200"
+                >
+                  {initials}
+                </div>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    title="Sign out"
+                    className="rounded-md border border-[var(--border)] bg-white p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="aura-btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Sign in
+              </Link>
             )}
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-5">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">{children}</main>
+
+        <footer className="border-t border-[var(--border)] bg-white px-6 py-3 text-xs text-[var(--muted-foreground)]">
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+            <span>DevSecOps · {user ? "Firebase-connected security workspace" : "Sample security workspace"}</span>
+            <span>Patch suggestions stay in preview until reviewed.</span>
+          </div>
+        </footer>
       </div>
 
-      {/* Command Palette Modal (Ctrl+K) */}
+      {/* Command Palette (Ctrl+K) */}
       {paletteOpen && (
         <div
           onClick={() => setPaletteOpen(false)}
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-24 px-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 px-4 pt-24 backdrop-blur-xs"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="surface-panel w-full max-w-lg overflow-hidden rounded-xl border-slate-700 shadow-2xl"
+            className="surface-panel w-full max-w-lg overflow-hidden rounded-lg shadow-xl"
           >
-            <div className="flex items-center gap-2.5 border-b border-slate-800 px-3.5 py-2.5">
-              <Command className="h-4 w-4 text-teal-400" />
+            <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-3.5 py-2.5">
+              <Command className="h-4 w-4 text-[var(--primary)]" />
               <input
                 autoFocus
                 value={paletteQuery}
                 onChange={(e) => setPaletteQuery(e.target.value)}
                 placeholder="Type a command or jump to view..."
-                className="w-full bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
+                className="w-full bg-transparent text-xs text-slate-900 placeholder-slate-400 focus:outline-none"
               />
-              <kbd className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              <kbd className="rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
                 ESC
               </kbd>
             </div>
@@ -363,14 +508,18 @@ export function AppShell({
                     cmd.run();
                     setPaletteOpen(false);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs text-slate-200 transition hover:bg-teal-500/15 hover:text-white"
+                  className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs text-slate-700 transition hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
                 >
                   <span>{cmd.label}</span>
-                  <span className="font-mono text-[10px] text-slate-500">{cmd.hint}</span>
+                  <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
+                    {cmd.hint}
+                  </span>
                 </button>
               ))}
               {filteredCommands.length === 0 && (
-                <p className="px-3 py-6 text-center text-xs text-slate-500">No matching commands.</p>
+                <p className="px-3 py-6 text-center text-xs text-[var(--muted-foreground)]">
+                  No matching commands.
+                </p>
               )}
             </div>
           </div>

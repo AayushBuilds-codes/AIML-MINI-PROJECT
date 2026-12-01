@@ -68,9 +68,14 @@ def get_auth_config():
         os.getenv("GOOGLE_CLIENT_ID", "").strip()
         or os.getenv("NEXT_PUBLIC_GOOGLE_CLIENT_ID", "").strip()
     )
+    firebase_config = auth_service.get_firebase_web_config()
+    firebase_enabled = bool(firebase_config.get("apiKey") and firebase_config.get("projectId"))
     return {
-        "google_oauth_enabled": bool(client_id),
+        "google_oauth_enabled": bool(client_id) or firebase_enabled,
         "google_client_id": client_id or None,
+        "firebase_enabled": firebase_enabled,
+        "firebase_project_id": auth_service.FIREBASE_PROJECT_ID,
+        "firebase_config": firebase_config if firebase_enabled else None,
         "email_otp_enabled": bool(os.getenv("RESEND_API_KEY", "").strip()),
         "storage_info": get_storage_backend_info(),
     }
@@ -278,6 +283,20 @@ def login_with_google(payload: schemas.GoogleAuthRequest, response: Response, db
         db, response, user,
         "GOOGLE_ACCOUNT_CREATED" if created else "GOOGLE_LOGIN",
         f"Authenticated via Google OAuth ({email}).",
+    )
+    return {"status": "success", "created": created, "token": token, "user": auth_service.serialize_user(user)}
+
+
+@router.post("/firebase")
+def login_with_firebase(payload: schemas.FirebaseAuthRequest, response: Response, db: Session = Depends(get_db)):
+    info = auth_service.verify_firebase_id_token(payload.id_token)
+    user, created = auth_service.get_or_create_firebase_user(db, info, preferred_name=payload.name)
+    token = _issue_session(
+        db,
+        response,
+        user,
+        "FIREBASE_ACCOUNT_CREATED" if created else "FIREBASE_LOGIN",
+        f"Authenticated via Firebase ({info['sign_in_provider']} · {user.email}).",
     )
     return {"status": "success", "created": created, "token": token, "user": auth_service.serialize_user(user)}
 

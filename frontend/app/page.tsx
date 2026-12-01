@@ -15,15 +15,16 @@ import type {
   CloudArtifactItem,
   AuditLogItem,
   SampleFile,
+  WorkspaceOverviewResponse,
 } from "@/lib/types";
 import { useToast } from "@/components/ToastProvider";
 import { AppShell, type NavSection } from "@/components/AppShell";
+import { SignalSiftWorkspace } from "@/components/SignalSiftWorkspace";
 import { WorkbenchIDE } from "@/components/WorkbenchIDE";
 import { CacheAndCloudPanel } from "@/components/CacheAndCloudPanel";
 import { ScanHistoryPanel } from "@/components/ScanHistoryPanel";
 import { AuditConsole } from "@/components/AuditConsole";
 import { SettingsView } from "@/components/SettingsView";
-import { WebsiteLanding } from "@/components/WebsiteLanding";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -32,8 +33,10 @@ export default function DashboardPage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
   const [launchingSandbox, setLaunchingSandbox] = useState(false);
-  const [activeSection, setActiveSection] = useState<NavSection>("workbench");
+  const [seedingSamples, setSeedingSamples] = useState(false);
+  const [activeSection, setActiveSection] = useState<NavSection>("overview");
 
+  const [overview, setOverview] = useState<WorkspaceOverviewResponse | null>(null);
   const [activeScan, setActiveScan] = useState<ScanSummary | null>(null);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [patchesByAlert, setPatchesByAlert] = useState<Record<number, PatchResult>>({});
@@ -53,12 +56,14 @@ export default function DashboardPage() {
 
   const refreshTelemetry = useCallback(async () => {
     try {
-      const [cacheRes, cloudRes, scansRes, logsRes] = await Promise.all([
+      const [overviewRes, cacheRes, cloudRes, scansRes, logsRes] = await Promise.all([
+        api.getWorkspaceOverview(),
         api.getCacheStats(),
         api.getCloudArtifacts(),
         api.listScans(),
         api.getAuditLogs(40),
       ]);
+      setOverview(overviewRes);
       setCacheStats(cacheRes.cache);
       setCloudStats(cloudRes.stats);
       setArtifacts(cloudRes.artifacts);
@@ -135,11 +140,28 @@ export default function DashboardPage() {
       const res = await api.loginDemo();
       setUser(res.user);
       await initAuthenticatedSession();
-      pushToast("Sandbox ready", "Welcome to Aura Security Workbench.", "success");
+      pushToast("Sample workspace ready", "Connected to live DevSecOps backend.", "success");
     } catch (err) {
       pushToast("Backend unreachable", err instanceof Error ? err.message : "Error", "error");
     } finally {
       setLaunchingSandbox(false);
+    }
+  };
+
+  const handleSeedSamples = async () => {
+    setSeedingSamples(true);
+    try {
+      const res = await api.seedSampleWorkspace();
+      await loadWorkspaceData();
+      pushToast(
+        "Sample repositories scanned",
+        `Loaded ${res.seeded_count} repositories with ML triage & patches.`,
+        "success"
+      );
+    } catch (err) {
+      pushToast("Sample load failed", err instanceof Error ? err.message : "Error", "error");
+    } finally {
+      setSeedingSamples(false);
     }
   };
 
@@ -232,15 +254,22 @@ export default function DashboardPage() {
     }
   };
 
-  const handleDecision = async (alertId: number, decision: "approve" | "reject") => {
-    const patch = patchesByAlert[alertId];
-    if (!patch) return;
+  const handleDecision = async (alertId: number, decision: "approve" | "reject", explicitPatchId?: number) => {
+    const patchId = explicitPatchId ?? patchesByAlert[alertId]?.patch_id;
+    if (!patchId) return;
     setSavingDecisionId(alertId);
     try {
-      const res = await api.reviewDecision(patch.patch_id, decision);
-      setPatchesByAlert((prev) => ({ ...prev, [alertId]: { ...prev[alertId], status: res.final_status } }));
+      const res = await api.reviewDecision(patchId, decision);
+      setPatchesByAlert((prev) => ({
+        ...prev,
+        [alertId]: { ...prev[alertId], status: res.final_status },
+      }));
       await loadWorkspaceData(activeScan?.scan_id);
-      pushToast(decision === "approve" ? "Patch applied" : "Patch rejected", `Posture: ${res.security_score}/100`, "success");
+      pushToast(
+        decision === "approve" ? "Patch applied" : "Patch rejected",
+        `Posture: ${res.security_score}/100`,
+        "success"
+      );
     } catch (err) {
       pushToast("Decision failed", err instanceof Error ? err.message : "Error", "error");
     } finally {
@@ -296,32 +325,38 @@ export default function DashboardPage() {
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
+    setOverview(null);
+    setActiveSection("overview");
     router.replace("/");
   };
 
   if (booting) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#060913]">
-        <div className="flex items-center gap-2.5 font-mono text-xs text-slate-400">
-          <Shield className="h-4 w-4 animate-pulse text-teal-400" />
-          Initializing Aura Security Platform...
+      <main className="flex min-h-screen items-center justify-center bg-[var(--background)]">
+        <div className="flex items-center gap-2.5 font-mono text-xs text-[var(--muted-foreground)]">
+          <Shield className="h-4 w-4 animate-pulse text-[var(--primary)]" />
+          Initializing DevSecOps Workspace...
         </div>
       </main>
     );
   }
 
-  if (!user) {
-    return <WebsiteLanding onLaunchSandbox={handleLaunchSandbox} launching={launchingSandbox} />;
-  }
-
   const fixedCount = queue.filter((q) => patchesByAlert[q.alert_id]?.status === "Approved_By_Human").length;
   const commands = [
-    { id: "nav-wb", label: "Go to Workbench IDE", hint: "View", run: () => setActiveSection("workbench") },
-    { id: "nav-hist", label: "Go to Scan Registry", hint: "View", run: () => setActiveSection("history") },
-    { id: "nav-vault", label: "Go to Cache & Cloud Vault", hint: "View", run: () => setActiveSection("vault") },
-    { id: "nav-audit", label: "Go to Audit & Telemetry", hint: "View", run: () => setActiveSection("console") },
-    { id: "nav-set", label: "Go to Settings & System Check", hint: "Config", run: () => setActiveSection("settings") },
-    { id: "open-ai", label: "Open Aura AI Guide & Dynamic Trainer", hint: "LLM", run: () => window.dispatchEvent(new CustomEvent("aura:open-assistant")) },
+    { id: "nav-ov", label: "Go to Security Overview", hint: "Workspace", run: () => setActiveSection("overview") },
+    { id: "nav-q", label: "Go to Alert Queue", hint: "Workspace", run: () => setActiveSection("queue") },
+    { id: "nav-rev", label: "Go to Patch Review", hint: "Workspace", run: () => setActiveSection("review") },
+    { id: "nav-wb", label: "Go to Code Scanner", hint: "Tool", run: () => setActiveSection("workbench") },
+    { id: "nav-hist", label: "Go to Scan History", hint: "Tool", run: () => setActiveSection("history") },
+    { id: "nav-vault", label: "Go to Cache & Cloud Vault", hint: "Tool", run: () => setActiveSection("vault") },
+    { id: "nav-audit", label: "Go to Audit & Telemetry", hint: "Tool", run: () => setActiveSection("console") },
+    { id: "nav-set", label: "Go to Settings & Checks", hint: "Config", run: () => setActiveSection("settings") },
+    {
+      id: "open-ai",
+      label: "Open AI Guide & Dynamic Trainer",
+      hint: "LLM",
+      run: () => window.dispatchEvent(new CustomEvent("aura:open-assistant")),
+    },
     ...samples.map((s) => ({
       id: `sample-${s.filename}`,
       label: `Scan Sample: ${s.filename}`,
@@ -337,64 +372,116 @@ export default function DashboardPage() {
           { id: "offload", label: "Offload Scan to Cloud Vault", hint: "Cloud", run: () => void handleOffloadScan() },
         ]
       : []),
-    { id: "purge-cache", label: "Purge Hybrid Cache Memory", hint: "Cache", run: () => void handleClearCache() },
+    ...(user ? [{ id: "purge-cache", label: "Purge Hybrid Cache Memory", hint: "Cache", run: () => void handleClearCache() }] : []),
   ];
+
+  const isSignalView = activeSection === "overview" || activeSection === "queue" || activeSection === "review";
 
   return (
     <AppShell
       user={user}
-      activeSection={activeSection}
-      onSectionChange={setActiveSection}
+      activeSection={isSignalView || user ? activeSection : "overview"}
+      onSectionChange={(sec) => {
+        if (!user && sec !== "overview" && sec !== "queue" && sec !== "review") {
+          router.push("/login");
+          return;
+        }
+        setActiveSection(sec);
+      }}
       activeScan={activeScan}
+      repositories={overview?.repositories || []}
+      duplicatesGrouped={overview?.summary.duplicates_grouped ?? 33}
+      waitingForReview={overview?.summary.waiting_for_review ?? 4}
       alertsCount={queue.length}
       fixedCount={fixedCount}
       scansCount={scans.length}
       cacheStats={cacheStats}
       cloudStats={cloudStats}
+      auditLogs={auditLogs}
       onFixAll={handleFixAll}
       fixingAll={fixingAll}
-      onLogout={handleLogout}
+      onLogout={user ? handleLogout : undefined}
       commands={commands}
     >
-      {activeSection === "workbench" && (
-        <WorkbenchIDE
-          scan={activeScan}
-          queue={queue}
-          patchesByAlert={patchesByAlert}
-          comparison={comparison}
-          samples={samples}
-          scanning={scanning}
-          fixingAll={fixingAll}
-          loadingId={loadingId}
+      {isSignalView && (
+        <SignalSiftWorkspace
+          mode={activeSection}
+          overview={overview}
+          isAuthenticated={Boolean(user)}
+          loadingAlertId={loadingId}
           savingDecisionId={savingDecisionId}
-          onUploadFile={handleUploadFile}
-          onScanSnippet={handleScanSnippet}
-          onFixWithAI={handleFixWithAI}
-          onFixAll={handleFixAll}
-          onDecision={handleDecision}
-          onCustomPatch={handleCustomPatch}
-          onOffloadScan={handleOffloadScan}
-          onDeleteScan={() => (activeScan ? handleDeleteScan(activeScan.scan_id) : Promise.resolve())}
+          seedingSamples={seedingSamples}
+          launchingSample={launchingSandbox}
+          onSelectView={(v) => {
+            if (!user && v === "workbench") {
+              router.push("/login");
+              return;
+            }
+            setActiveSection(v);
+          }}
+          onGenerateAndValidate={(alertId) => handleFixWithAI(alertId, false)}
+          onDecision={(alertId, patchId, decision) => handleDecision(alertId, decision, patchId)}
+          onSeedSamples={handleSeedSamples}
+          onLaunchSample={handleLaunchSandbox}
         />
       )}
-      {activeSection === "history" && (
-        <ScanHistoryPanel scans={scans} activeScanId={activeScan?.scan_id} onSelectScan={handleSelectScan} onDeleteScan={handleDeleteScan} />
+
+      {user && !isSignalView && (
+        <div className="rounded-lg border border-[var(--border)] bg-[#0b1120] p-4 text-slate-200 [&_.surface-panel]:border-slate-800 [&_.surface-panel]:bg-[#0f172a] [&_.surface-panel]:text-slate-200">
+          {activeSection === "workbench" && (
+            <WorkbenchIDE
+              scan={activeScan}
+              queue={queue}
+              patchesByAlert={patchesByAlert}
+              comparison={comparison}
+              samples={samples}
+              scanning={scanning}
+              fixingAll={fixingAll}
+              loadingId={loadingId}
+              savingDecisionId={savingDecisionId}
+              onUploadFile={handleUploadFile}
+              onScanSnippet={handleScanSnippet}
+              onFixWithAI={handleFixWithAI}
+              onFixAll={handleFixAll}
+              onDecision={(alertId, decision) => handleDecision(alertId, decision)}
+              onCustomPatch={handleCustomPatch}
+              onOffloadScan={handleOffloadScan}
+              onDeleteScan={() => (activeScan ? handleDeleteScan(activeScan.scan_id) : Promise.resolve())}
+            />
+          )}
+
+          {activeSection === "history" && (
+            <ScanHistoryPanel
+              scans={scans}
+              activeScanId={activeScan?.scan_id}
+              onSelectScan={handleSelectScan}
+              onDeleteScan={handleDeleteScan}
+            />
+          )}
+
+          {activeSection === "vault" && (
+            <CacheAndCloudPanel
+              cacheStats={cacheStats}
+              cloudStats={cloudStats}
+              artifacts={artifacts}
+              activeScanId={activeScan?.scan_id}
+              clientCacheStats={clientCache.getStats()}
+              onClearCache={handleClearCache}
+              onOffloadActive={handleOffloadScan}
+              onDeleteArtifact={handleDeleteArtifact}
+              onRefresh={refreshTelemetry}
+            />
+          )}
+
+          {activeSection === "console" && (
+            <AuditConsole logs={auditLogs} onRefresh={refreshTelemetry} />
+          )}
+
+          {activeSection === "settings" && (
+            <SettingsView user={user} onUserUpdated={setUser} />
+          )}
+        </div>
       )}
-      {activeSection === "vault" && (
-        <CacheAndCloudPanel
-          cacheStats={cacheStats}
-          cloudStats={cloudStats}
-          artifacts={artifacts}
-          activeScanId={activeScan?.scan_id}
-          clientCacheStats={clientCache.getStats()}
-          onClearCache={handleClearCache}
-          onOffloadActive={handleOffloadScan}
-          onDeleteArtifact={handleDeleteArtifact}
-          onRefresh={refreshTelemetry}
-        />
-      )}
-      {activeSection === "console" && <AuditConsole logs={auditLogs} onRefresh={refreshTelemetry} />}
-      {activeSection === "settings" && <SettingsView user={user} onUserUpdated={setUser} />}
     </AppShell>
   );
 }

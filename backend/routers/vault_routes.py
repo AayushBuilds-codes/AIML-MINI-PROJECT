@@ -55,7 +55,8 @@ def run_system_check(db: Session = Depends(get_db)):
             {"id": "ai_patch", "name": "AI Patch & RAG LLM", "status": "pass" if is_llm_configured() else "warn", "detail": "Gemini SDK configured + deterministic CWE/RAG fallback" if is_llm_configured() else "Deterministic CWE & RAG fallback active"},
             {"id": "cache", "name": "Hybrid Cache Memory", "status": "pass", "detail": f"Mode: {cache_info['tier_mode']} · {cache_info['l1_entries']} entries · {cache_info['hit_rate_pct']}% hit rate"},
             {"id": "cloud_vault", "name": "Account Cloud Vault", "status": "pass", "detail": f"{db.query(models.CloudArtifact).count()} compressed objects across {db.query(models.User).count()} accounts"},
-            {"id": "google_oauth", "name": "Google OAuth 2.0", "status": "pass" if google_client_id else "warn", "detail": "Client ID configured" if google_client_id else "Set GOOGLE_CLIENT_ID in Settings or backend/.env"},
+            {"id": "firebase_auth", "name": "Firebase Authentication", "status": "pass" if auth_service.get_firebase_web_config().get("apiKey") else "warn", "detail": f"Project {auth_service.FIREBASE_PROJECT_ID} (Email/Password & Google Sign-In)"},
+            {"id": "google_oauth", "name": "Google OAuth 2.0", "status": "pass" if (google_client_id or auth_service.get_firebase_web_config().get("apiKey")) else "warn", "detail": "Enabled via Firebase Google Sign-In" if (not google_client_id and auth_service.get_firebase_web_config().get("apiKey")) else ("Client ID configured" if google_client_id else "Set GOOGLE_CLIENT_ID or Firebase config")},
         ],
     }
 

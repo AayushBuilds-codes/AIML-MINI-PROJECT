@@ -36,39 +36,39 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((toast) => {
           const icon =
             toast.kind === "success" ? (
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-[var(--success)]" />
             ) : toast.kind === "error" ? (
-              <XCircle className="h-5 w-5 shrink-0 text-rose-400" />
+              <XCircle className="h-5 w-5 shrink-0 text-[var(--destructive)]" />
             ) : toast.kind === "warning" ? (
-              <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
+              <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
             ) : (
-              <Sparkles className="h-5 w-5 shrink-0 text-cyan-300" />
+              <Sparkles className="h-5 w-5 shrink-0 text-[var(--primary)]" />
             );
 
           const border =
             toast.kind === "success"
-              ? "border-emerald-400/35"
+              ? "border-emerald-200"
               : toast.kind === "error"
-              ? "border-rose-400/35"
+              ? "border-rose-200"
               : toast.kind === "warning"
-              ? "border-amber-400/35"
-              : "border-cyan-400/35";
+              ? "border-amber-200"
+              : "border-teal-200";
 
           return (
             <div
               key={toast.id}
-              className={`aura-glass ${border} flex items-start gap-3 rounded-xl p-3.5 shadow-2xl transition-all`}
+              className={`bg-white border ${border} flex items-start gap-3 rounded-lg p-3.5 shadow-lg transition-all`}
             >
               {icon}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white">{toast.title}</p>
+                <p className="text-sm font-semibold text-slate-900">{toast.title}</p>
                 {toast.description && (
-                  <p className="mt-0.5 text-xs text-cyan-100/70">{toast.description}</p>
+                  <p className="mt-0.5 text-xs text-slate-600">{toast.description}</p>
                 )}
               </div>
               <button
                 onClick={() => dismiss(toast.id)}
-                className="rounded-md p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 aria-label="Dismiss notification"
               >
                 <X className="h-3.5 w-3.5" />

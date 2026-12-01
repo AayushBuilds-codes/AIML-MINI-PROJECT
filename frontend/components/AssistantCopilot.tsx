@@ -142,7 +142,7 @@ export function AssistantCopilot() {
   }
 
   return (
-    <aside className="surface-panel fixed right-4 bottom-4 z-50 flex h-[580px] max-h-[85vh] w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl border-slate-700/90 shadow-2xl">
+    <aside className="fixed right-4 bottom-4 z-50 flex h-[580px] max-h-[85vh] w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl border border-slate-700/90 bg-[#0b1120] text-slate-200 shadow-2xl">
       <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/85 px-4 py-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-teal-400/35 bg-teal-500/15">

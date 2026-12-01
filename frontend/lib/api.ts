@@ -13,7 +13,9 @@ import type {
   SystemCheckResponse,
   AssistantMessageItem,
   KnowledgeEntryItem,
+  WorkspaceOverviewResponse,
 } from "./types";
+import { signOutFirebase } from "./firebase";
 
 export function getApiUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
@@ -298,6 +300,19 @@ export const api = {
     return res;
   },
 
+  loginFirebase: async (idToken: string, name?: string) => {
+    const res = await apiFetch<{ status: string; created: boolean; token: string; user: UserProfile }>(
+      "/auth/firebase",
+      {
+        method: "POST",
+        body: JSON.stringify({ id_token: idToken, name: name || undefined }),
+      }
+    );
+    setStoredToken(res.token);
+    clientCache.clearAll();
+    return res;
+  },
+
   loginDemo: async () => {
     const res = await apiFetch<{ status: string; token: string; user: UserProfile }>("/auth/demo", {
       method: "POST",
@@ -309,7 +324,7 @@ export const api = {
 
   logout: async () => {
     try {
-      await apiFetch("/auth/logout", { method: "POST" });
+      await Promise.allSettled([apiFetch("/auth/logout", { method: "POST" }), signOutFirebase()]);
     } finally {
       setStoredToken(null);
       clientCache.clearAll();
@@ -332,6 +347,17 @@ export const api = {
     clientCache.set("samples", data, 300_000);
     return data;
   },
+
+  seedSampleWorkspace: async () => {
+    const res = await apiFetch<{ status: string; seeded_count: number }>("/samples/seed-workspace", {
+      method: "POST",
+    });
+    clientCache.invalidatePrefix("queue:");
+    clientCache.invalidatePrefix("scans");
+    return res;
+  },
+
+  getWorkspaceOverview: () => apiFetch<WorkspaceOverviewResponse>("/workspace/overview"),
 
   uploadScan: async (file: File) => {
     const formData = new FormData();

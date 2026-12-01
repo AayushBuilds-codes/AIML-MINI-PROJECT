@@ -32,6 +32,11 @@ class GoogleAuthRequest(BaseModel):
     redirect_uri: Optional[str] = None
 
 
+class FirebaseAuthRequest(BaseModel):
+    id_token: str = Field(..., min_length=20)
+    name: Optional[str] = None
+
+
 class ProfileUpdateRequest(BaseModel):
     name: Optional[str] = None
     role: Optional[str] = None

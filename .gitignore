@@ -37,3 +37,4 @@ backend/uploads/*
 # OS / IDE
 .DS_Store
 Thumbs.db
+firebase-debug.log*

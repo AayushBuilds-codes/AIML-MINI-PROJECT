@@ -270,6 +270,164 @@ def list_sample_files():
     return {"status": "success", "samples": samples}
 
 
+@router.post("/samples/seed-workspace")
+def seed_sample_workspace(user: models.User = Depends(auth_service.require_current_user), db: Session = Depends(get_db)):
+    existing_names = {
+        s.filename
+        for s in db.query(models.ScanSession).filter(models.ScanSession.user_id == user.user_id).all()
+    }
+    created_scans = []
+    for name, _, path in [
+        ("vulnerable_app.py", "Python Auth & SQLi Sample", SAMPLE_DIR / "vulnerable_app.py"),
+        ("payment-gateway-service.js", "Node.js Payment Gateway Sample", ROOT_DIR / "payment-gateway-service.js"),
+        ("sql_statements.py", "SQLAlchemy Injection Corpus", SAMPLE_DIR / "sql_statements.py"),
+    ]:
+        if name in existing_names or not path.exists():
+            continue
+        res = _ingest_code(db, user, name, path.read_bytes())
+        created_scans.append(res)
+        alerts = (
+            db.query(models.Alert)
+            .filter(models.Alert.scan_id == res["scan_id"], models.Alert.user_id == user.user_id)
+            .order_by(models.Alert.alert_id.asc())
+            .limit(2)
+            .all()
+        )
+        for alert in alerts:
+            patch = patch_service.generate_patch_for_alert(db, alert.alert_id)
+            if patch:
+                patch_service.validate_patch_sandbox(db, patch.patch_id)
+    cache_memory.invalidate_prefix(f"queue:u{user.user_id}:")
+    return {"status": "success", "seeded_count": len(created_scans), "scans": created_scans}
+
+
+@router.get("/workspace/overview")
+def get_workspace_overview(user: models.User = Depends(auth_service.require_current_user), db: Session = Depends(get_db)):
+    scans = (
+        db.query(models.ScanSession)
+        .filter(models.ScanSession.user_id == user.user_id)
+        .order_by(models.ScanSession.updated_at.desc(), models.ScanSession.scan_id.desc())
+        .all()
+    )
+    scan_by_id = {s.scan_id: s for s in scans}
+    for s in scans:
+        ml_service.run_intelligence_pipeline(db, scan_id=s.scan_id)
+
+    results = (
+        db.query(models.Alert, models.RiskAssessment)
+        .join(models.RiskAssessment)
+        .filter(models.Alert.user_id == user.user_id)
+        .order_by(models.RiskAssessment.priority_score.desc(), models.Alert.alert_id.desc())
+        .all()
+    )
+
+    alert_ids = [a.alert_id for a, _ in results]
+    cluster_rows = (
+        db.query(models.AlertCluster)
+        .filter(models.AlertCluster.representative_alert_id.in_(alert_ids))
+        .all()
+        if alert_ids
+        else []
+    )
+    siblings_by_rep: dict[int, int] = {}
+    for row in cluster_rows:
+        if row.status == "Clustered_Sibling":
+            siblings_by_rep[row.representative_alert_id] = siblings_by_rep.get(row.representative_alert_id, 0) + 1
+
+    findings = []
+    duplicates_grouped = 0
+    patches_ready = 0
+    waiting_for_review = 0
+    approved_count = 0
+
+    for alert, risk in results:
+        scan = scan_by_id.get(alert.scan_id)
+        if not scan:
+            continue
+        patch = (
+            db.query(models.PatchCandidate)
+            .filter(models.PatchCandidate.alert_id == alert.alert_id)
+            .order_by(models.PatchCandidate.patch_id.desc())
+            .first()
+        )
+        validation = (
+            db.query(models.ValidationRun)
+            .filter(models.ValidationRun.patch_id == patch.patch_id)
+            .order_by(models.ValidationRun.run_id.desc())
+            .first()
+            if patch
+            else None
+        )
+        cluster = db.query(models.AlertCluster).filter(models.AlertCluster.representative_alert_id == alert.alert_id).first()
+        cluster_status = cluster.status if cluster else "Primary_Vector"
+        if cluster_status == "Clustered_Sibling":
+            duplicates_grouped += 1
+        if patch and patch.status in ("Validated_Ready_For_Review", "Approved_By_Human"):
+            patches_ready += 1
+        if patch and patch.status == "Approved_By_Human":
+            approved_count += 1
+        if not patch or patch.status not in ("Approved_By_Human", "Rejected_By_Human"):
+            waiting_for_review += 1
+
+        findings.append({
+            "alert_id": alert.alert_id,
+            "scan_id": alert.scan_id,
+            "finding_code": f"SEC-{alert.alert_id:04d}",
+            "scanner": alert.scanner,
+            "rule_id": alert.rule_id,
+            "cwe": alert.cwe,
+            "repository": scan.filename,
+            "file_path": scan.filename,
+            "language": scan.language,
+            "line": alert.line,
+            "severity": alert.raw_severity,
+            "confidence": alert.confidence,
+            "description": alert.description,
+            "code_snippet": alert.code_snippet,
+            "priority_score": risk.priority_score,
+            "rationale": risk.explanation,
+            "cluster_status": cluster_status,
+            "duplicates_count": siblings_by_rep.get(alert.alert_id, 0),
+            "created_at": alert.timestamp.isoformat() if alert.timestamp else None,
+            "patch": {
+                "patch_id": patch.patch_id,
+                "diff": patch.diff,
+                "status": patch.status,
+                "generation_method": patch.generation_method,
+                "explanation": patch.explanation,
+                "lint_result": validation.lint_result if validation else None,
+            } if patch else None,
+        })
+
+    total_signals = len(findings)
+    prioritized_findings = max(0, total_signals - duplicates_grouped) if total_signals else 0
+    return {
+        "status": "success",
+        "summary": {
+            "prioritized_findings": prioritized_findings,
+            "total_signals": total_signals,
+            "duplicates_grouped": duplicates_grouped,
+            "patches_ready": patches_ready,
+            "waiting_for_review": waiting_for_review,
+            "approved_count": approved_count,
+            "repositories_count": len(scans),
+        },
+        "repositories": [
+            {
+                "scan_id": s.scan_id,
+                "filename": s.filename,
+                "language": s.language,
+                "alerts_count": s.alerts_count,
+                "fixed_count": s.fixed_count,
+                "security_score": s.security_score,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            }
+            for s in scans
+        ],
+        "findings": findings,
+    }
+
+
 @router.post("/scan/upload")
 async def upload_and_scan_file(
     file: UploadFile = File(...),

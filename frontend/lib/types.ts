@@ -3,7 +3,7 @@ export type UserProfile = {
   email: string;
   name: string;
   avatar_url?: string | null;
-  auth_provider: "local" | "google" | "demo";
+  auth_provider: "local" | "google" | "demo" | "firebase";
   role: string;
   cloud_tier: string;
   has_recovery_key?: boolean;
@@ -12,9 +12,22 @@ export type UserProfile = {
   last_login_at?: string | null;
 };
 
+export type FirebaseWebConfig = {
+  apiKey: string;
+  authDomain?: string;
+  projectId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId: string;
+  measurementId?: string;
+};
+
 export type AuthConfig = {
   google_oauth_enabled: boolean;
   google_client_id: string | null;
+  firebase_enabled?: boolean;
+  firebase_project_id?: string | null;
+  firebase_config?: FirebaseWebConfig | null;
   email_otp_enabled?: boolean;
   storage_info: {
     environment: string;
@@ -24,6 +37,56 @@ export type AuthConfig = {
     cloud_db_error?: string | null;
     is_vercel?: boolean;
   };
+};
+
+export type WorkspaceFinding = {
+  alert_id: number;
+  scan_id: number;
+  finding_code: string;
+  scanner?: string;
+  rule_id: string;
+  cwe?: string;
+  repository: string;
+  file_path: string;
+  language?: string;
+  line: number;
+  severity: string;
+  confidence?: string;
+  description?: string | null;
+  code_snippet?: string | null;
+  priority_score: number;
+  rationale: string;
+  cluster_status?: string;
+  duplicates_count?: number;
+  created_at?: string | null;
+  patch?: PatchResult | null;
+};
+
+export type WorkspaceSummary = {
+  prioritized_findings: number;
+  total_signals: number;
+  duplicates_grouped: number;
+  patches_ready: number;
+  waiting_for_review: number;
+  approved_count: number;
+  repositories_count: number;
+};
+
+export type WorkspaceRepository = {
+  scan_id: number;
+  filename: string;
+  language: string;
+  alerts_count: number;
+  fixed_count: number;
+  security_score: number;
+  created_at?: string | null;
+};
+
+export type WorkspaceOverviewResponse = {
+  status: string;
+  summary: WorkspaceSummary;
+  repositories: WorkspaceRepository[];
+  findings: WorkspaceFinding[];
 };
 
 export type PatchResult = {
