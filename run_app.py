@@ -94,7 +94,7 @@ def main():
     backend_port = find_available_port(preferred=8000)
     frontend_port = find_available_port(preferred=3000)
     backend_url = f"http://127.0.0.1:{backend_port}"
-    app_url = f"http://127.0.0.1:{frontend_port}"
+    app_url = f"http://localhost:{frontend_port}"
 
     env = os.environ.copy()
     env["NEXT_PUBLIC_API_URL"] = backend_url
@@ -131,7 +131,7 @@ def main():
             "dev",
             "--",
             "--hostname",
-            "127.0.0.1",
+            "localhost",
             "--port",
             str(frontend_port),
         ],
