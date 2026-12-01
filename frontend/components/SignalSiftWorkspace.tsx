@@ -149,15 +149,15 @@ const SAMPLE_PREVIEW_FINDINGS: WorkspaceFinding[] = [
 function severityBadge(severity: string) {
   const s = severity.toUpperCase();
   if (s === "CRITICAL") {
-    return "border-rose-200 bg-rose-50 text-rose-700";
+    return "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300";
   }
   if (s === "HIGH") {
-    return "border-amber-200 bg-amber-50 text-amber-800";
+    return "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300";
   }
   if (s === "MEDIUM") {
-    return "border-sky-200 bg-sky-50 text-sky-800";
+    return "border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300";
   }
-  return "border-slate-200 bg-slate-100 text-slate-700";
+  return "border-[var(--border)] bg-[var(--muted)] text-[var(--muted-foreground)]";
 }
 
 function formatSeenTime(iso?: string | null, fallbackIdx = 0) {
@@ -195,6 +195,7 @@ export function SignalSiftWorkspace({
     () => (usingPreview ? SAMPLE_PREVIEW_FINDINGS : overview?.findings || []),
     [usingPreview, overview?.findings]
   );
+
   const summary = usingPreview
     ? {
         prioritized_findings: 4,
@@ -263,9 +264,8 @@ export function SignalSiftWorkspace({
 
   return (
     <div className="space-y-6">
-      {/* Unauthenticated Banner */}
       {usingPreview && (
-        <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-lg border-teal-200 bg-[var(--accent)] px-4 py-3">
+        <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-lg border-teal-500/30 bg-[var(--accent)] px-4 py-3">
           <div className="flex items-center gap-2.5 text-xs text-[var(--accent-foreground)]">
             <Lock className="h-4 w-4 shrink-0" />
             <span>
@@ -284,7 +284,7 @@ export function SignalSiftWorkspace({
               type="button"
               onClick={onLaunchSample}
               disabled={launchingSample}
-              className="rounded-md border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
               {launchingSample ? "Opening..." : "Try Live Sandbox"}
             </button>
@@ -298,7 +298,9 @@ export function SignalSiftWorkspace({
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--primary)]">
             SECURITY OPERATIONS
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">{heroTitle}</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+            {heroTitle}
+          </h1>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
             A quieter alert queue, with suggested fixes ready for a human review.
           </p>
@@ -310,7 +312,7 @@ export function SignalSiftWorkspace({
               type="button"
               onClick={onSeedSamples}
               disabled={seedingSamples}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-sm font-medium text-[var(--foreground)] shadow-xs transition hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4 text-[var(--primary)]" />
               {seedingSamples ? "Scanning samples..." : "Load sample repositories"}
@@ -320,7 +322,7 @@ export function SignalSiftWorkspace({
             <button
               type="button"
               onClick={() => onSelectView("workbench")}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-sm font-medium text-[var(--foreground)] shadow-xs transition hover:bg-[var(--hover-bg)]"
             >
               <Upload className="h-4 w-4 text-[var(--primary)]" />
               Scan code
@@ -341,7 +343,7 @@ export function SignalSiftWorkspace({
       <section aria-label="Security summary" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Prioritized findings</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.prioritized_findings}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
@@ -351,7 +353,7 @@ export function SignalSiftWorkspace({
 
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Duplicate signals grouped</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.duplicates_grouped}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">One clear finding per issue</p>
@@ -359,7 +361,7 @@ export function SignalSiftWorkspace({
 
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Patch suggestions ready</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.patches_ready}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">Compatible updates identified</p>
@@ -367,7 +369,7 @@ export function SignalSiftWorkspace({
 
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Waiting for review</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.waiting_for_review}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
@@ -383,7 +385,7 @@ export function SignalSiftWorkspace({
         <section aria-label="Alert reduction flow" className="surface-panel rounded-lg p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Signal reduction</h2>
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">Signal reduction</h2>
               <p className="text-xs text-[var(--muted-foreground)]">
                 Grouped findings surface once, not once per scanner.
               </p>
@@ -395,16 +397,18 @@ export function SignalSiftWorkspace({
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
-              <p className="text-xl font-semibold tabular-nums text-slate-900">{summary.total_signals}</p>
+              <p className="text-xl font-semibold tabular-nums text-[var(--foreground)]">
+                {summary.total_signals}
+              </p>
               <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">Signals received</p>
             </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
-              <p className="text-xl font-semibold tabular-nums text-slate-900">
+              <p className="text-xl font-semibold tabular-nums text-[var(--foreground)]">
                 {summary.duplicates_grouped}
               </p>
               <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">Duplicates grouped</p>
             </div>
-            <div className="rounded-md border border-teal-200 bg-[var(--accent)] px-4 py-3">
+            <div className="rounded-md border border-teal-500/30 bg-[var(--accent)] px-4 py-3">
               <p className="text-xl font-semibold tabular-nums text-[var(--accent-foreground)]">
                 {summary.prioritized_findings}
               </p>
@@ -416,12 +420,11 @@ export function SignalSiftWorkspace({
 
       {/* Split Priority Queue + Suggested Patch Panel */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        {/* Queue Table */}
         <section aria-label={queueHeading} className="surface-panel flex flex-col rounded-lg xl:col-span-7">
           <div className="border-b border-[var(--border)] px-4 py-3.5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">
                   {queueHeading}{" "}
                   <span className="ml-1 font-mono text-xs font-normal text-[var(--muted-foreground)]">
                     {filteredFindings.length}
@@ -435,13 +438,13 @@ export function SignalSiftWorkspace({
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <div className="relative min-w-[200px] flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search alerts or repositories"
-                  className="w-full rounded-md border border-[var(--input)] bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                  className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-1.5 pr-3 pl-8 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                 />
               </div>
 
@@ -457,7 +460,7 @@ export function SignalSiftWorkspace({
                       className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                         active
                           ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                          : "border border-[var(--border)] bg-white text-slate-600 hover:bg-slate-50"
+                          : "border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
                       }`}
                     >
                       {sev === "ALL" ? "All" : sev.charAt(0) + sev.slice(1).toLowerCase()}
@@ -471,8 +474,8 @@ export function SignalSiftWorkspace({
           <div className="overflow-x-auto">
             {filteredFindings.length === 0 ? (
               <div className="px-6 py-12 text-center">
-                <ShieldAlert className="mx-auto h-7 w-7 text-slate-300" />
-                <p className="mt-2 text-sm font-medium text-slate-800">No matching findings</p>
+                <ShieldAlert className="mx-auto h-7 w-7 text-[var(--muted-foreground)]/50" />
+                <p className="mt-2 text-sm font-medium text-[var(--foreground)]">No matching findings</p>
                 <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                   {rawFindings.length === 0 && isAuthenticated
                     ? "Upload a source file, scan a snippet, or load sample repositories to get started."
@@ -500,7 +503,7 @@ export function SignalSiftWorkspace({
                         key={item.alert_id}
                         onClick={() => setSelectedAlertId(item.alert_id)}
                         className={`cursor-pointer transition ${
-                          isSelected ? "bg-[var(--accent)]/60" : "hover:bg-slate-50"
+                          isSelected ? "bg-[var(--accent)]" : "hover:bg-[var(--hover-bg)]"
                         }`}
                       >
                         <td className="px-4 py-3 align-top">
@@ -509,7 +512,7 @@ export function SignalSiftWorkspace({
                               {item.finding_code}
                             </span>
                             {item.cwe && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                              <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground)]">
                                 {item.cwe}
                               </span>
                             )}
@@ -519,10 +522,10 @@ export function SignalSiftWorkspace({
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 font-medium text-slate-900">{item.rule_id}</p>
+                          <p className="mt-1 font-medium text-[var(--foreground)]">{item.rule_id}</p>
                         </td>
                         <td className="px-3 py-3 align-top">
-                          <p className="font-medium text-slate-800">{item.repository}</p>
+                          <p className="font-medium text-[var(--foreground)]">{item.repository}</p>
                           <p className="mt-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
                             Line {item.line}
                           </p>
@@ -575,7 +578,7 @@ export function SignalSiftWorkspace({
         {/* Suggested Patch Detail Panel */}
         <aside aria-label="Suggested patch details" className="surface-panel flex flex-col rounded-lg xl:col-span-5">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-900">Suggested patch</h2>
+            <h2 className="text-sm font-semibold text-[var(--foreground)]">Suggested patch</h2>
             <span className="rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
               {usingPreview
                 ? "Preview only"
@@ -591,8 +594,8 @@ export function SignalSiftWorkspace({
 
           {!selectedFinding ? (
             <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-              <FileCode2 className="h-7 w-7 text-slate-300" />
-              <p className="mt-2 text-sm font-medium text-slate-800">No finding selected</p>
+              <FileCode2 className="h-7 w-7 text-[var(--muted-foreground)]/50" />
+              <p className="mt-2 text-sm font-medium text-[var(--foreground)]">No finding selected</p>
               <p className="mt-1 text-xs text-[var(--muted-foreground)]">
                 Choose a finding to inspect its suggested update.
               </p>
@@ -605,12 +608,12 @@ export function SignalSiftWorkspace({
                     {selectedFinding.finding_code}
                   </span>
                   {selectedFinding.cwe && (
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                    <span className="rounded bg-[var(--muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--foreground)]">
                       {selectedFinding.cwe}
                     </span>
                   )}
                 </div>
-                <h3 className="mt-1 text-sm font-semibold text-slate-900">
+                <h3 className="mt-1 text-sm font-semibold text-[var(--foreground)]">
                   {selectedFinding.rule_id}
                 </h3>
                 <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">
@@ -618,12 +621,12 @@ export function SignalSiftWorkspace({
                 </p>
               </div>
 
-              <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2 font-mono text-[11px] text-slate-700">
+              <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2 font-mono text-[11px] text-[var(--foreground)]">
                 {selectedFinding.file_path} · line {selectedFinding.line}
               </div>
 
               {selectedFinding.patch?.diff ? (
-                <div className="overflow-hidden rounded-md border border-[var(--border)] bg-white">
+                <div className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--card)]">
                   <div className="border-b border-[var(--border)] bg-[var(--muted)] px-3 py-1.5 font-mono text-[10px] text-[var(--muted-foreground)]">
                     {selectedFinding.patch.generation_method || "AI Remediation"} ·{" "}
                     {selectedFinding.patch.lint_result || "Sandbox Checked"}
@@ -635,12 +638,15 @@ export function SignalSiftWorkspace({
                       return (
                         <div
                           key={idx}
-                          className={`rounded px-2 py-0.5 ${
+                          style={
                             isRemove
-                              ? "bg-rose-50 text-rose-800"
+                              ? { background: "var(--diff-del-bg)", color: "var(--diff-del-fg)" }
                               : isAdd
-                              ? "bg-emerald-50 text-emerald-800"
-                              : "text-slate-700"
+                              ? { background: "var(--diff-add-bg)", color: "var(--diff-add-fg)" }
+                              : undefined
+                          }
+                          className={`rounded px-2 py-0.5 ${
+                            !isRemove && !isAdd ? "text-[var(--foreground)]" : ""
                           }`}
                         >
                           {line}
@@ -650,11 +656,11 @@ export function SignalSiftWorkspace({
                   </pre>
                 </div>
               ) : (
-                <div className="rounded-md border border-[var(--border)] bg-slate-50 p-3">
+                <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] p-3">
                   <p className="font-mono text-[10px] uppercase text-[var(--muted-foreground)]">
                     Flagged code snippet
                   </p>
-                  <pre className="mt-1.5 overflow-x-auto font-mono text-xs text-slate-800">
+                  <pre className="mt-1.5 overflow-x-auto font-mono text-xs text-[var(--foreground)]">
                     {selectedFinding.code_snippet || "No snippet extracted"}
                   </pre>
                 </div>
@@ -721,7 +727,7 @@ export function SignalSiftWorkspace({
                           "reject"
                         )
                       }
-                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium text-[var(--foreground)] hover:bg-rose-500/10 hover:text-[var(--destructive)] disabled:opacity-50"
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       Reject
@@ -730,7 +736,7 @@ export function SignalSiftWorkspace({
                       type="button"
                       disabled={loadingAlertId === selectedFinding.alert_id}
                       onClick={() => onGenerateAndValidate(selectedFinding.alert_id)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--hover-bg)] disabled:opacity-50"
                     >
                       <Wand2 className="h-3.5 w-3.5" />
                       {loadingAlertId === selectedFinding.alert_id ? "Working..." : "Regenerate"}

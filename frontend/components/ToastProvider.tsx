@@ -47,28 +47,28 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
           const border =
             toast.kind === "success"
-              ? "border-emerald-200"
+              ? "border-emerald-300 dark:border-emerald-500/40"
               : toast.kind === "error"
-              ? "border-rose-200"
+              ? "border-rose-300 dark:border-rose-500/40"
               : toast.kind === "warning"
-              ? "border-amber-200"
-              : "border-teal-200";
+              ? "border-amber-300 dark:border-amber-500/40"
+              : "border-teal-300 dark:border-teal-500/40";
 
           return (
             <div
               key={toast.id}
-              className={`bg-white border ${border} flex items-start gap-3 rounded-lg p-3.5 shadow-lg transition-all`}
+              className={`bg-[var(--card)] border ${border} flex items-start gap-3 rounded-lg p-3.5 shadow-lg transition-all`}
             >
               {icon}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-900">{toast.title}</p>
+                <p className="text-sm font-semibold text-[var(--foreground)]">{toast.title}</p>
                 {toast.description && (
-                  <p className="mt-0.5 text-xs text-slate-600">{toast.description}</p>
+                  <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{toast.description}</p>
                 )}
               </div>
               <button
                 onClick={() => dismiss(toast.id)}
-                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-md p-1 text-[var(--muted-foreground)] transition hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
                 aria-label="Dismiss notification"
               >
                 <X className="h-3.5 w-3.5" />

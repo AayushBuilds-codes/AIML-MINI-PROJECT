@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import { AuroraBackdrop } from "@/components/AuroraBackdrop";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import { ToastProvider } from "@/components/ToastProvider";
 import { AssistantCopilot } from "@/components/AssistantCopilot";
 
@@ -36,13 +37,15 @@ export default function RootLayout({
     >
       <body
         suppressHydrationWarning
-        className="relative min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)] selection:bg-teal-600/15 selection:text-teal-900"
+        className="relative min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)] selection:bg-teal-500/20"
       >
-        <AuroraBackdrop />
-        <ToastProvider>
-          <div className="relative z-10 flex min-h-screen flex-col">{children}</div>
-          <AssistantCopilot />
-        </ToastProvider>
+        <ThemeProvider>
+          <AuroraBackdrop />
+          <ToastProvider>
+            <div className="relative z-10 flex min-h-screen flex-col">{children}</div>
+            <AssistantCopilot />
+          </ToastProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

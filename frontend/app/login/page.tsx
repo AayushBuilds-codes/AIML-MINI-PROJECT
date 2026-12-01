@@ -28,6 +28,7 @@ import {
 } from "@/lib/firebase";
 import type { AuthConfig } from "@/lib/types";
 import { useToast } from "@/components/ToastProvider";
+import { ThemeToggle } from "@/components/ThemeProvider";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -136,7 +137,6 @@ export default function LoginPage() {
             pushToast("Signed in", res.user.email, "success");
             router.replace("/");
           } catch (fbErr) {
-            // Fallback for pre-existing local-only backend accounts
             try {
               const res = await api.login(email, password);
               pushToast("Signed in", res.user.email, "success");
@@ -219,13 +219,13 @@ export default function LoginPage() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-[440px] flex-col justify-center px-4 py-10">
       {/* Header */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex items-center justify-between gap-2">
         <Link href="/" className="group flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border)] bg-white shadow-xs">
+          <div className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--card)] shadow-xs">
             <Shield className="h-4.5 w-4.5 text-[var(--primary)]" />
           </div>
           <div>
-            <h1 className="text-sm font-semibold tracking-tight text-slate-900 transition group-hover:text-[var(--primary)]">
+            <h1 className="text-sm font-semibold tracking-tight text-[var(--foreground)] transition group-hover:text-[var(--primary)]">
               DevSecOps
             </h1>
             <p className="font-mono text-[11px] text-[var(--muted-foreground)]">
@@ -234,16 +234,19 @@ export default function LoginPage() {
           </div>
         </Link>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-medium ${
-            firebaseReady
-              ? "border-teal-200 bg-[var(--accent)] text-[var(--accent-foreground)]"
-              : "border-amber-200 bg-amber-50 text-amber-800"
-          }`}
-        >
-          <Flame className="h-3 w-3" />
-          {firebaseReady ? "Firebase Auth" : "Local Auth"}
-        </span>
+        <div className="flex items-center gap-2">
+          <ThemeToggle compact />
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium ${
+              firebaseReady
+                ? "border-teal-500/30 bg-[var(--accent)] text-[var(--accent-foreground)]"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+            }`}
+          >
+            <Flame className="h-3 w-3" />
+            {firebaseReady ? "Firebase" : "Local"}
+          </span>
+        </div>
       </div>
 
       <div className="surface-panel rounded-lg p-6">
@@ -254,8 +257,8 @@ export default function LoginPage() {
               onClick={() => switchMode("login")}
               className={`-mb-px flex-1 border-b-2 pb-2.5 text-xs font-semibold transition ${
                 mode === "login"
-                  ? "border-[var(--primary)] text-slate-900"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-slate-800"
+                  ? "border-[var(--primary)] text-[var(--foreground)]"
+                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               }`}
             >
               Sign in
@@ -265,8 +268,8 @@ export default function LoginPage() {
               onClick={() => switchMode("register")}
               className={`-mb-px flex-1 border-b-2 pb-2.5 text-xs font-semibold transition ${
                 mode === "register"
-                  ? "border-[var(--primary)] text-slate-900"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-slate-800"
+                  ? "border-[var(--primary)] text-[var(--foreground)]"
+                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               }`}
             >
               Create account
@@ -277,7 +280,7 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => switchMode("login")}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-slate-900"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Sign in
@@ -287,7 +290,7 @@ export default function LoginPage() {
         )}
 
         {formError && (
-          <div className="mb-4 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+          <div className="mb-4 flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--destructive)]" />
             <span>{formError}</span>
           </div>
@@ -299,7 +302,7 @@ export default function LoginPage() {
               type="button"
               onClick={handleGoogleSignIn}
               disabled={submitting || !firebaseReady}
-              className="mb-4 flex w-full items-center justify-center gap-2.5 rounded-md border border-[var(--border)] bg-white px-4 py-2.5 text-xs font-medium text-slate-800 shadow-xs transition hover:bg-slate-50 disabled:opacity-50"
+              className="mb-4 flex w-full items-center justify-center gap-2.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-xs font-medium text-[var(--foreground)] shadow-xs transition hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -335,24 +338,26 @@ export default function LoginPage() {
         {mode === "forgot" ? (
           <form onSubmit={handlePasswordReset} className="space-y-3.5">
             {resetSent ? (
-              <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+              <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:text-emerald-200">
                 <p className="font-semibold">Reset link sent</p>
-                <p className="mt-1 text-emerald-800">
+                <p className="mt-1">
                   We emailed a Firebase password reset link to <span className="font-mono">{email}</span>.
                 </p>
               </div>
             ) : (
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Account email</label>
+                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                  Account email
+                </label>
                 <div className="relative">
-                  <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@organization.com"
-                    className="w-full rounded-md border border-[var(--input)] bg-white py-2 pr-3 pl-9 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-3 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -371,9 +376,11 @@ export default function LoginPage() {
           <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             {mode === "register" && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Full Name</label>
+                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                  Full Name
+                </label>
                 <div className="relative">
-                  <UserIcon className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <UserIcon className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
                     type="text"
                     required
@@ -381,30 +388,32 @@ export default function LoginPage() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Alex Rivera"
-                    className="w-full rounded-md border border-[var(--input)] bg-white py-2 pr-3 pl-9 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-3 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Email address</label>
+              <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                Email address
+              </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
                   type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@organization.com"
-                  className="w-full rounded-md border border-[var(--input)] bg-white py-2 pr-3 pl-9 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                  className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-3 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-slate-700">Password</label>
+                <label className="text-xs font-medium text-[var(--foreground)]">Password</label>
                 {mode === "login" && (
                   <button
                     type="button"
@@ -416,7 +425,7 @@ export default function LoginPage() {
                 )}
               </div>
               <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
                   type={showPassword ? "text" : "password"}
                   required
@@ -424,13 +433,13 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={mode === "register" ? "Min 8 chars, letter + number" : "Enter password"}
-                  className="w-full rounded-md border border-[var(--input)] bg-white py-2 pr-9 pl-9 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                  className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-9 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 >
                   {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
@@ -446,7 +455,7 @@ export default function LoginPage() {
                           ? lvl >= 3
                             ? "bg-[var(--primary)]"
                             : "bg-amber-500"
-                          : "bg-slate-200"
+                          : "bg-[var(--border)]"
                       }`}
                     />
                   ))}
@@ -465,22 +474,24 @@ export default function LoginPage() {
 
             {mode === "register" && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Confirm Password</label>
+                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                  Confirm Password
+                </label>
                 <div className="relative">
-                  <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
                     type={showConfirmPassword ? "text" : "password"}
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="w-full rounded-md border border-[var(--input)] bg-white py-2 pr-9 pl-9 text-xs text-slate-900 placeholder-slate-400 focus:border-[var(--primary)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-9 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
                     aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                   >
                     {showConfirmPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   </button>
@@ -509,7 +520,7 @@ export default function LoginPage() {
               type="button"
               onClick={handleDemoLogin}
               disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-md border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
               <CheckCircle2 className="h-3.5 w-3.5 text-[var(--primary)]" />
               Continue in Sample Workspace
