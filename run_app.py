@@ -118,6 +118,7 @@ def main():
             "127.0.0.1",
             "--port",
             str(backend_port),
+            "--reload",
         ],
         cwd=backend_dir,
         env=env,
