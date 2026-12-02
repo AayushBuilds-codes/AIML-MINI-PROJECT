@@ -19,6 +19,7 @@ import type {
 } from "@/lib/types";
 import { useToast } from "@/components/ToastProvider";
 import { AppShell, type NavSection } from "@/components/AppShell";
+import { SentinelLanding } from "@/components/SentinelLanding";
 import { SignalSiftWorkspace } from "@/components/SignalSiftWorkspace";
 import { WorkbenchIDE } from "@/components/WorkbenchIDE";
 import { CacheAndCloudPanel } from "@/components/CacheAndCloudPanel";
@@ -349,6 +350,10 @@ export default function DashboardPage() {
     );
   }
 
+  if (!user) {
+    return <SentinelLanding onLaunchSandbox={handleLaunchSandbox} launching={launchingSandbox} />;
+  }
+
   const fixedCount = queue.filter((q) => patchesByAlert[q.alert_id]?.status === "Approved_By_Human").length;
   const commands = [
     { id: "nav-ov", label: "Go to Security Overview", hint: "Workspace", run: () => setActiveSection("overview") },
@@ -415,18 +420,12 @@ export default function DashboardPage() {
         <SignalSiftWorkspace
           mode={activeSection}
           overview={overview}
-          isAuthenticated={Boolean(user)}
+          isAuthenticated={true}
           loadingAlertId={loadingId}
           savingDecisionId={savingDecisionId}
           seedingSamples={seedingSamples}
           launchingSample={launchingSandbox}
-          onSelectView={(v) => {
-            if (!user && v === "workbench") {
-              router.push("/login");
-              return;
-            }
-            setActiveSection(v);
-          }}
+          onSelectView={(v) => setActiveSection(v)}
           onGenerateAndValidate={(alertId) => handleFixWithAI(alertId, false)}
           onDecision={(alertId, patchId, decision) => handleDecision(alertId, decision, patchId)}
           onSeedSamples={handleSeedSamples}
@@ -434,7 +433,7 @@ export default function DashboardPage() {
         />
       )}
 
-      {user && !isSignalView && (
+      {!isSignalView && (
         <div className="dark-workbench rounded-lg border border-[var(--border)] bg-[#0b1120] p-4 text-slate-200">
           {activeSection === "workbench" && (
             <WorkbenchIDE
