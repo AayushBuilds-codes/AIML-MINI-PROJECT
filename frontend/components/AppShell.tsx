@@ -18,6 +18,7 @@ import {
   Wand2,
   Download,
   LogIn,
+  Settings as SettingsIcon,
 } from "lucide-react";
 import type {
   UserProfile,
@@ -63,6 +64,7 @@ type AppShellProps = {
   fixingAll?: boolean;
   onLogout?: () => void;
   onGoHome?: () => void;
+  onSelectRepository?: (scanId: number) => void;
   commands: CommandAction[];
   children: React.ReactNode;
 };
@@ -93,14 +95,57 @@ export function AppShell({
   fixingAll = false,
   onLogout,
   onGoHome,
+  onSelectRepository,
   commands,
   children,
 }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(232);
+  const [resizing, setResizing] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [notifOpen, setNotifOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      try {
+        const saved = Number(window.localStorage.getItem("devsecops_sidebar_width"));
+        if (!Number.isNaN(saved) && saved >= 180 && saved <= 420) {
+          setSidebarWidth(saved);
+        }
+      } catch {
+        // ignore
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (e: MouseEvent) => {
+      const clamped = Math.max(180, Math.min(420, e.clientX));
+      setSidebarWidth(clamped);
+    };
+    const onUp = () => {
+      setResizing(false);
+      try {
+        window.localStorage.setItem("devsecops_sidebar_width", String(sidebarWidth));
+      } catch {
+        // ignore
+      }
+    };
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [resizing, sidebarWidth]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -170,7 +215,10 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] md:grid md:grid-cols-[232px_minmax(0,1fr)]">
+    <div
+      style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
+      className="min-h-screen bg-[var(--background)] text-[var(--foreground)] md:grid md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
+    >
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
@@ -178,12 +226,33 @@ export function AppShell({
         />
       )}
 
-      {/* Left Sidebar (232px) */}
+      {/* Left Sidebar (Resizable on desktop) */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] transition-transform md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[232px] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] transition-transform md:relative md:w-[var(--sidebar-width)] md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          title="Drag to resize sidebar (double-click to reset)"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            setResizing(true);
+          }}
+          onDoubleClick={() => {
+            setSidebarWidth(232);
+            try {
+              window.localStorage.setItem("devsecops_sidebar_width", "232");
+            } catch {
+              // ignore
+            }
+          }}
+          className={`hidden md:block absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize transition-colors ${
+            resizing ? "bg-[var(--primary)]/70" : "hover:bg-[var(--primary)]/40"
+          }`}
+        />
         <div className="flex h-14 items-center justify-between border-b border-[var(--sidebar-border)] px-4">
           <button
             type="button"
@@ -242,7 +311,7 @@ export function AppShell({
           {user && (
             <div className="space-y-1">
               <p className="px-2.5 pb-1 font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--muted-foreground)]">
-                Tools & Vault
+                Tools
               </p>
               {toolsNav.map((item) => {
                 const active = activeSection === item.id;
@@ -284,7 +353,10 @@ export function AppShell({
                     : "text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
                 }`}
               >
-                <span>Settings</span>
+                <span className="flex items-center gap-2.5">
+                  <SettingsIcon className="h-4 w-4" />
+                  Settings
+                </span>
               </button>
             </div>
           )}
@@ -295,22 +367,44 @@ export function AppShell({
             </p>
             {repositories.length > 0 ? (
               <div className="space-y-1 px-2.5">
-                {repositories.slice(0, 5).map((repo) => (
-                  <div
-                    key={repo.scan_id}
-                    className="flex items-center justify-between rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs"
-                  >
-                    <span className="truncate font-mono text-[11px] text-[var(--foreground)]">
-                      {repo.filename}
-                    </span>
-                    <span className="ml-2 shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
-                      {repo.alerts_count}
-                    </span>
-                  </div>
-                ))}
+                {repositories.slice(0, 6).map((repo) => {
+                  const isActive = activeScan?.scan_id === repo.scan_id;
+                  return (
+                    <button
+                      key={repo.scan_id}
+                      type="button"
+                      title={`Open ${repo.filename} in Scanner`}
+                      onClick={() => {
+                        onSelectRepository?.(repo.scan_id);
+                        setSidebarOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs transition ${
+                        isActive
+                          ? "border-[var(--primary)] bg-[var(--sidebar-accent)] text-[var(--accent-foreground)]"
+                          : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)]/60 hover:bg-[var(--hover-bg)]"
+                      }`}
+                    >
+                      <span className="truncate font-mono text-[11px]">
+                        {repo.filename}
+                      </span>
+                      <span className="ml-2 shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
+                        {repo.alerts_count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
-              <p className="px-2.5 text-xs text-[var(--muted-foreground)]">Sample repositories</p>
+              <button
+                type="button"
+                onClick={() => {
+                  onSectionChange("workbench");
+                  setSidebarOpen(false);
+                }}
+                className="mx-2.5 block text-left text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:underline"
+              >
+                Open Scanner to add files →
+              </button>
             )}
           </div>
         </nav>

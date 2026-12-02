@@ -393,6 +393,7 @@ export default function DashboardPage() {
       fixingAll={fixingAll}
       onLogout={user ? handleLogout : undefined}
       onGoHome={() => setShowWorkspace(false)}
+      onSelectRepository={(scanId) => void handleSelectScan(scanId)}
       commands={commands}
     >
       {isSignalView && (
