@@ -40,74 +40,23 @@ const CLIENT_CACHE_PREFIX = "aura_cache_v1:";
  * re-inspecting scans, and reading sample templates is instantaneous.
  */
 class ClientCacheMemory {
-  private memory = new Map<string, { value: unknown; expiresAt: number }>();
   public hits = 0;
   public misses = 0;
 
-  get<T>(key: string): T | null {
-    const now = Date.now();
-    const memEntry = this.memory.get(key);
-    if (memEntry) {
-      if (memEntry.expiresAt > now) {
-        this.hits++;
-        return memEntry.value as T;
-      }
-      this.memory.delete(key);
-    }
-
-    if (typeof window !== "undefined") {
-      try {
-        const raw = window.sessionStorage.getItem(CLIENT_CACHE_PREFIX + key);
-        if (raw) {
-          const parsed = JSON.parse(raw) as { value: T; expiresAt: number };
-          if (parsed.expiresAt > now) {
-            this.memory.set(key, parsed);
-            this.hits++;
-            return parsed.value;
-          }
-          window.sessionStorage.removeItem(CLIENT_CACHE_PREFIX + key);
-        }
-      } catch {
-        // Ignore storage quota errors
-      }
-    }
-
-    this.misses++;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  get<T>(_key: string): T | null {
     return null;
   }
 
-  set<T>(key: string, value: T, ttlMs = 120_000) {
-    const entry = { value, expiresAt: Date.now() + ttlMs };
-    this.memory.set(key, entry);
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(CLIENT_CACHE_PREFIX + key, JSON.stringify(entry));
-      } catch {
-        // Ignore storage quota errors; cold data belongs in Cloud Vault anyway
-      }
-    }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  set<T>(_key: string, _value: T, _ttlMs = 0) {
+    // Cache memory disabled: always read/write directly per user account
   }
 
-  invalidatePrefix(prefix: string) {
-    for (const k of Array.from(this.memory.keys())) {
-      if (k.startsWith(prefix)) this.memory.delete(k);
-    }
-    if (typeof window !== "undefined") {
-      try {
-        for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-          const storageKey = window.sessionStorage.key(i);
-          if (storageKey?.startsWith(CLIENT_CACHE_PREFIX + prefix)) {
-            window.sessionStorage.removeItem(storageKey);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  invalidatePrefix(_prefix: string) {}
 
   clearAll() {
-    this.memory.clear();
     if (typeof window !== "undefined") {
       try {
         for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
@@ -123,12 +72,11 @@ class ClientCacheMemory {
   }
 
   getStats() {
-    const total = this.hits + this.misses;
     return {
-      entries: this.memory.size,
-      hits: this.hits,
-      misses: this.misses,
-      hitRate: total > 0 ? Math.round((this.hits / total) * 100) : 0,
+      entries: 0,
+      hits: 0,
+      misses: 0,
+      hitRate: 0,
     };
   }
 }
@@ -186,11 +134,16 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${getApiUrl()}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiUrl()}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new Error("Backend server unreachable. Please make sure the API server is running.");
+  }
 
   if (res.status === 401) {
     setStoredToken(null);

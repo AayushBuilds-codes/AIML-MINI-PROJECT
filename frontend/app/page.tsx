@@ -311,15 +311,23 @@ export default function DashboardPage() {
   };
 
   const handleClearCache = async () => {
-    const res = await api.clearCache();
-    setCacheStats(res.cache);
-    pushToast("Cache purged", `Cleared ${res.removed_entries} backend keys.`, "info");
+    try {
+      const res = await api.clearCache();
+      setCacheStats(res.cache);
+      pushToast("Cache cleared", `Cleared ${res.removed_entries} backend keys.`, "info");
+    } catch (err) {
+      pushToast("Clear failed", err instanceof Error ? err.message : "Error", "error");
+    }
   };
 
   const handleDeleteArtifact = async (artifactId: number) => {
-    await api.deleteCloudArtifact(artifactId);
-    await refreshTelemetry();
-    pushToast("Artifact deleted", "Removed from account Cloud Vault.", "info");
+    try {
+      await api.deleteCloudArtifact(artifactId);
+      await refreshTelemetry();
+      pushToast("Artifact deleted", "Removed from account Cloud Vault.", "info");
+    } catch (err) {
+      pushToast("Delete failed", err instanceof Error ? err.message : "Error", "error");
+    }
   };
 
   const handleLogout = async () => {

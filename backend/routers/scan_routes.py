@@ -516,11 +516,6 @@ def get_alert_queue(scan_id: Optional[int] = None, user: models.User = Depends(a
     if not scan:
         return {"status": "success", "scan": None, "queue": [], "cache_hit": False}
 
-    cache_key = f"u{user.user_id}:s{scan.scan_id}"
-    cached = cache_memory.get(cache_key, namespace="queue")
-    if cached is not None:
-        return {**cached, "cache_hit": True}
-
     ml_service.run_intelligence_pipeline(db, scan_id=scan.scan_id)
     results = (
         db.query(models.Alert, models.RiskAssessment)
@@ -558,7 +553,6 @@ def get_alert_queue(scan_id: Optional[int] = None, user: models.User = Depends(a
         },
         "queue": queue,
     }
-    cache_memory.set(cache_key, payload, namespace="queue", ttl=300)
     return {**payload, "cache_hit": False}
 
 

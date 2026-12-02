@@ -182,11 +182,6 @@ def scan_file(file_path: str, original_filename: str = "") -> Tuple[Dict[str, An
     content_hash = hashlib.sha256(content).hexdigest()
     language = detect_language(original_filename or file_path, content)
     language_id = language["language_id"]
-    cache_key = f"{content_hash}:{language_id}"
-
-    cached = cache_memory.get(cache_key, namespace="scan")
-    if cached is not None:
-        return cached["language"], cached["findings"], True
 
     text = content.decode("utf-8", errors="ignore")
     lines = text.splitlines()
@@ -270,5 +265,4 @@ def scan_file(file_path: str, original_filename: str = "") -> Tuple[Dict[str, An
         _add_alert(finding)
 
     alerts.sort(key=lambda a: a["line"])
-    cache_memory.set(cache_key, {"language": language, "findings": alerts}, namespace="scan", ttl=1800)
     return language, alerts, False

@@ -132,25 +132,6 @@ def generate_patch_for_alert(db: Session, alert_id: int, force_refresh: bool = F
 
     original_code = _read_alert_line(alert)
     language = alert.language or "Unknown"
-    code_hash = hashlib.sha256(original_code.encode("utf-8")).hexdigest()[:16]
-    cache_key = f"{alert.cwe}:{language}:{code_hash}"
-
-    if not force_refresh:
-        cached = cache_memory.get(cache_key, namespace="patch")
-        if cached is not None:
-            patch = models.PatchCandidate(
-                alert_id=alert.alert_id,
-                diff=f"- {original_code}\n" + "\n".join(f"+ {line}" for line in cached["fixed_code"].splitlines()),
-                context_hash=hashlib.sha256(f"{alert.file_path}:{alert.line}:{alert.cwe}".encode()).hexdigest(),
-                generation_method=f"{cached['method']}_Cached",
-                confidence="HIGH",
-                status="Pending_Validation",
-                explanation=cached["explanation"],
-            )
-            db.add(patch)
-            db.commit()
-            db.refresh(patch)
-            return patch
 
     prompt = (
         f"You are an expert secure-code engineer.\n"
@@ -168,13 +149,6 @@ def generate_patch_for_alert(db: Session, alert_id: int, force_refresh: bool = F
     if not fixed_code or fixed_code.startswith("# AI Generation Error"):
         fixed_code, explanation = _heuristic_secure_patch(original_code, alert.cwe or "", language)
         method = "Aura_Security_Engine"
-
-    cache_memory.set(
-        cache_key,
-        {"fixed_code": fixed_code, "explanation": explanation, "method": method},
-        namespace="patch",
-        ttl=3600,
-    )
 
     replacement_diff = "\n".join(f"+ {line}" for line in fixed_code.splitlines())
     diff = f"- {original_code}\n{replacement_diff}"

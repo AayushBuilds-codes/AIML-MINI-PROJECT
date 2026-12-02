@@ -68,10 +68,10 @@ def test_full_end_to_end_multi_account_cache_and_cloud_vault():
     assert data_a1["alerts_found"] >= 2
     scan_id_a = data_a1["scan_id"]
 
-    # 4. Rescan identical code -> should hit L1 Cache Memory
+    # 4. Rescan identical code -> direct per-account DB persistence (no cache memory)
     scan_a2 = client.post("/scan/snippet", json={"filename": "app.py", "code": vuln_code}, headers=headers_a)
     assert scan_a2.status_code == 200
-    assert scan_a2.json()["cache_hit"] is True
+    assert scan_a2.json()["cache_hit"] is False
 
     # 5. Account Isolation: Account B must NOT see Account A's scans or alerts
     scans_b = client.get("/scans", headers=headers_b)
@@ -121,10 +121,10 @@ def test_full_end_to_end_multi_account_cache_and_cloud_vault():
     assert sarif.status_code == 200
     assert '"version": "2.1.0"' in sarif.text
 
-    # 8. Cache Stats check
-    cache_stats = client.get("/cache/stats", headers=headers_a)
-    assert cache_stats.status_code == 200
-    assert cache_stats.json()["cache"]["hits"] >= 1
+    # 8. Cloud stats & account isolation check
+    cloud_stats = client.get("/cloud/stats", headers=headers_a)
+    assert cloud_stats.status_code == 200
+    assert cloud_stats.json()["cloud"]["artifact_count"] >= 1
 
     # 9. Dynamic RAG + LLM Assistant & Dynamic Training
     train_res = client.post(

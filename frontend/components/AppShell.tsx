@@ -76,7 +76,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   review: "Patch review",
   workbench: "Code scanner",
   history: "Scan history",
-  vault: "Cache & cloud",
+  vault: "Cloud vault",
   console: "Audit & checks",
   settings: "Settings",
 };
@@ -156,9 +156,8 @@ export function AppShell({
     },
     {
       id: "vault",
-      label: "Cache & cloud",
+      label: "Cloud vault",
       icon: <Database className="h-4 w-4" />,
-      badge: cacheStats ? `${cacheStats.hit_rate_pct}%` : undefined,
     },
     { id: "console", label: "Audit & checks", icon: <Activity className="h-4 w-4" /> },
   ];
