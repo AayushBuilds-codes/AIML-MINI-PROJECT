@@ -1,0 +1,5 @@
+{
+  "include": ["backend", "run_app.py"],
+  "exclude": ["frontend", "vscode-extension", "**/__pycache__"],
+  "extraPaths": ["backend"]
+}
