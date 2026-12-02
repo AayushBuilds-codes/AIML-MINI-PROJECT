@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { X, Send, CheckCircle2, MessageSquare, Compass } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AssistantMessageItem } from "@/lib/types";
-import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
+import { DevSecOpsLogo } from "@/components/BrandIcons";
 
 const STARTER_PROMPTS = [
   "Which languages and vulnerabilities do you detect?",

@@ -21,7 +21,7 @@ export function ScanHistoryPanel({
       <div className="border-b border-slate-800 bg-slate-950/60 px-5 py-3.5">
         <h2 className="text-sm font-semibold text-white">Scan Registry ({scans.length})</h2>
         <p className="mt-0.5 text-xs text-slate-400">
-          Account-isolated scan history. Load any scan to hydrate from Cache Memory or Cloud Vault.
+          Account-isolated scan history stored per user in Firebase.
         </p>
       </div>
 

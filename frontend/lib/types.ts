@@ -39,37 +39,15 @@ export type AuthConfig = {
   };
 };
 
-export type WorkspaceFinding = {
-  alert_id: number;
-  scan_id: number;
-  finding_code: string;
-  scanner?: string;
-  rule_id: string;
-  cwe?: string;
-  repository: string;
-  file_path: string;
-  language?: string;
-  line: number;
-  severity: string;
-  confidence?: string;
-  description?: string | null;
-  code_snippet?: string | null;
-  priority_score: number;
-  rationale: string;
-  cluster_status?: string;
-  duplicates_count?: number;
-  created_at?: string | null;
-  patch?: PatchResult | null;
-};
-
 export type WorkspaceSummary = {
   prioritized_findings: number;
+  repositories_count: number;
   total_signals: number;
   duplicates_grouped: number;
   patches_ready: number;
   waiting_for_review: number;
   approved_count: number;
-  repositories_count: number;
+  security_score: number;
 };
 
 export type WorkspaceRepository = {
@@ -79,7 +57,32 @@ export type WorkspaceRepository = {
   alerts_count: number;
   fixed_count: number;
   security_score: number;
+  updated_at?: string | null;
+};
+
+export type WorkspaceFinding = {
+  alert_id: number;
+  scan_id: number;
+  finding_code: string;
+  scanner: string;
+  rule_id: string;
+  cwe: string;
+  repository: string;
+  file_path: string;
+  language: string;
+  line: number;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
+  confidence: string;
+  description: string | null;
+  code_snippet?: string | null;
+  priority_score: number;
+  duplicate_count?: number;
+  duplicates_count?: number;
+  is_duplicate?: boolean;
+  cluster_status?: string;
+  rationale?: string | null;
   created_at?: string | null;
+  patch: PatchResult | null;
 };
 
 export type WorkspaceOverviewResponse = {
@@ -91,30 +94,30 @@ export type WorkspaceOverviewResponse = {
 
 export type PatchResult = {
   patch_id: number;
-  diff?: string;
-  lint_result?: string;
-  status?: string;
-  final_status?: string;
+  diff: string;
+  status: string;
   generation_method?: string;
-  explanation?: string;
+  explanation?: string | null;
+  lint_result?: string | null;
 };
 
 export type QueueItem = {
   alert_id: number;
-  scan_id?: number;
-  scanner?: string;
+  scanner: string;
   rule_id: string;
-  cwe?: string;
-  file_path: string;
+  cwe: string;
   line: number;
-  severity: string;
-  confidence?: string;
-  description?: string | null;
-  code_snippet?: string | null;
+  start_line?: number;
+  end_line?: number;
+  language: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
+  confidence: string;
   priority_score: number;
-  rationale: string;
-  cluster_status?: string;
-  patch?: PatchResult | null;
+  description: string | null;
+  code_snippet: string | null;
+  rationale: string | null;
+  cluster_status: string;
+  patch: PatchResult | null;
 };
 
 export type ScanSummary = {
@@ -141,53 +144,6 @@ export type FileComparison = {
   original_code: string;
   fixed_code: string;
   language?: string;
-};
-
-export type CacheKeyEntry = {
-  key: string;
-  namespace: string;
-  size_bytes: number;
-  hits: number;
-  ttl_remaining: number;
-};
-
-export type CacheStats = {
-  tier_mode: string;
-  l1_entries: number;
-  max_entries: number;
-  memory_bytes: number;
-  hits: number;
-  misses: number;
-  l2_hits: number;
-  writes: number;
-  evictions: number;
-  hit_rate_pct: number;
-  namespaces: Record<string, number>;
-  recent_keys: CacheKeyEntry[];
-};
-
-export type CloudStats = {
-  user_id: number;
-  artifact_count: number;
-  total_original_bytes: number;
-  total_compressed_bytes: number;
-  bytes_saved: number;
-  compression_savings_pct: number;
-  providers: string[];
-  db_backend: string;
-};
-
-export type CloudArtifactItem = {
-  artifact_id: number;
-  scan_id: number | null;
-  artifact_type: string;
-  filename: string;
-  storage_provider: string;
-  cloud_key: string;
-  original_bytes: number;
-  compressed_bytes: number;
-  checksum: string;
-  created_at: string | null;
 };
 
 export type AuditLogItem = {
@@ -220,54 +176,10 @@ export type SystemCheckResponse = {
   checks: SystemCheckItem[];
 };
 
-export type AssistantSource = {
-  entry_id: number;
-  title: string;
-  source: string;
-  category: string;
-};
-
 export type AssistantMessageItem = {
   msg_id: number;
   role: "user" | "assistant";
   content: string;
-  sources?: AssistantSource[];
-  feedback?: number | null;
   model_used?: string;
   created_at?: string | null;
-};
-
-export type KnowledgeEntryItem = {
-  entry_id: number;
-  user_id?: number | null;
-  title: string;
-  category: string;
-  content: string;
-  keywords?: string;
-  source: string;
-  hit_count: number;
-  created_at?: string | null;
-};
-
-export type CustomSecurityRuleItem = {
-  custom_rule_id: number;
-  rule_name: string;
-  cwe: string;
-  severity: string;
-  language: string;
-  pattern: string;
-  replacement_code: string;
-  description?: string | null;
-  hit_count: number;
-  created_at?: string | null;
-};
-
-export type ModelTrainRulePayload = {
-  rule_name: string;
-  cwe: string;
-  severity: string;
-  language: string;
-  pattern: string;
-  replacement_code: string;
-  description?: string;
 };

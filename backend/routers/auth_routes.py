@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import auth_service
 import models
-import schemas
+import models as schemas
 from database import get_account_cloud_stats, get_db, get_storage_backend_info
 from engine_utils import cache_memory
 

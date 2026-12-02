@@ -23,14 +23,13 @@ import {
 } from "lucide-react";
 import type {
   UserProfile,
-  CloudStats,
   ScanSummary,
   WorkspaceRepository,
   AuditLogItem,
 } from "@/lib/types";
 import { api } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeProvider";
-import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
+import { DevSecOpsLogo } from "@/components/BrandIcons";
 
 export type NavSection =
   | "overview"
@@ -59,7 +58,6 @@ type AppShellProps = {
   alertsCount: number;
   fixedCount: number;
   scansCount: number;
-  cloudStats: CloudStats | null;
   auditLogs?: AuditLogItem[];
   onFixAll?: () => void;
   fixingAll?: boolean;

@@ -17,7 +17,7 @@ import {
   ChevronDown,
   ExternalLink,
 } from "lucide-react";
-import { VsCodeIcon } from "@/components/VsCodeIcon";
+import { VsCodeIcon } from "@/components/BrandIcons";
 import type {
   QueueItem,
   PatchResult,
@@ -44,7 +44,6 @@ type WorkbenchIDEProps = {
   onFixAll: () => Promise<void>;
   onDecision: (alertId: number, decision: "approve" | "reject") => Promise<void>;
   onCustomPatch: (alertId: number, code: string) => Promise<void>;
-  onOffloadScan: () => Promise<void>;
   onDeleteScan: () => Promise<void>;
 };
 

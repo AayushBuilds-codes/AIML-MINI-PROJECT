@@ -15,8 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeProvider";
-import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
-import { VsCodeIcon } from "@/components/VsCodeIcon";
+import { DevSecOpsLogo, VsCodeIcon } from "@/components/BrandIcons";
 
 type DevSecOpsLandingProps = {
   isAuthenticated?: boolean;

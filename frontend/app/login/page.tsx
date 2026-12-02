@@ -14,7 +14,7 @@ import {
   AlertCircle,
   ArrowLeft,
 } from "lucide-react";
-import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
+import { DevSecOpsLogo } from "@/components/BrandIcons";
 import { api, getStoredToken } from "@/lib/api";
 import {
   formatFirebaseAuthError,

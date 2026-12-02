@@ -13,7 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from database import Base, SessionLocal, engine, init_and_hydrate  # noqa: E402
 import models  # noqa: E402, F401
-from routers import assistant_routes, auth_routes, scan_routes  # noqa: E402
+from routers import auth_routes, scan_routes  # noqa: E402
 
 Base.metadata.create_all(bind=engine)
 
@@ -75,6 +75,6 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-for _router in (auth_routes.router, scan_routes.router, assistant_routes.router):
+for _router in (auth_routes.router, scan_routes.router):
     app.include_router(_router)
     app.include_router(_router, prefix="/api", include_in_schema=False)

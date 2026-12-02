@@ -4,15 +4,11 @@ import type {
   QueueItem,
   ScanSummary,
   FileComparison,
-  CacheStats,
-  CloudStats,
-  CloudArtifactItem,
   AuditLogItem,
   SampleFile,
   PatchResult,
   SystemCheckResponse,
   AssistantMessageItem,
-  KnowledgeEntryItem,
   WorkspaceOverviewResponse,
 } from "./types";
 import { signOutFirebase } from "./firebase";
@@ -29,59 +25,7 @@ export function getApiUrl(): string {
   return "http://127.0.0.1:8000";
 }
 
-export const API_URL = getApiUrl();
-
 const TOKEN_STORAGE_KEY = "aura_auth_token";
-const CLIENT_CACHE_PREFIX = "aura_cache_v1:";
-
-/**
- * Client-side Cache Memory (L0 Browser Memory + sessionStorage)
- * Works alongside Backend L1/L2 Cache Memory so switching tabs,
- * re-inspecting scans, and reading sample templates is instantaneous.
- */
-class ClientCacheMemory {
-  public hits = 0;
-  public misses = 0;
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  get<T>(_key: string): T | null {
-    return null;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  set<T>(_key: string, _value: T, _ttlMs = 0) {
-    // Cache memory disabled: always read/write directly per user account
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  invalidatePrefix(_prefix: string) {}
-
-  clearAll() {
-    if (typeof window !== "undefined") {
-      try {
-        for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-          const storageKey = window.sessionStorage.key(i);
-          if (storageKey?.startsWith(CLIENT_CACHE_PREFIX)) {
-            window.sessionStorage.removeItem(storageKey);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  getStats() {
-    return {
-      entries: 0,
-      hits: 0,
-      misses: 0,
-      hitRate: 0,
-    };
-  }
-}
-
-export const clientCache = new ClientCacheMemory();
 
 export function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -147,7 +91,6 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (res.status === 401) {
     setStoredToken(null);
-    clientCache.clearAll();
   }
 
   const text = await res.text();
@@ -190,7 +133,6 @@ export const api = {
       role: "assistant";
       content: string;
       model_used: string;
-      sources: AssistantMessageItem["sources"];
     }>("/assistant/chat", {
       method: "POST",
       body: JSON.stringify({ message, session_key: sessionKey, current_page: currentPage }),
@@ -200,33 +142,6 @@ export const api = {
     apiFetch<{ status: string; messages: AssistantMessageItem[] }>(
       `/assistant/history?session_key=${encodeURIComponent(sessionKey)}`
     ),
-
-  assistantKnowledge: () =>
-    apiFetch<{ status: string; entries: KnowledgeEntryItem[] }>("/assistant/knowledge"),
-
-  assistantTrain: (payload: {
-    title: string;
-    category: string;
-    content: string;
-    keywords?: string;
-    scope?: "account" | "global";
-  }) =>
-    apiFetch<{ status: string; entry: KnowledgeEntryItem }>("/assistant/train", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  assistantFeedback: (msgId: number, rating: number, correction?: string) =>
-    apiFetch<{ status: string; msg_id: number; feedback: number; learned_entry_id?: number | null }>(
-      "/assistant/feedback",
-      {
-        method: "POST",
-        body: JSON.stringify({ msg_id: msgId, rating, correction }),
-      }
-    ),
-
-  assistantDeleteKnowledge: (entryId: number) =>
-    apiFetch<{ status: string }>(`/assistant/knowledge/${entryId}`, { method: "DELETE" }),
 
   register: async (name: string, email: string, password: string) => {
     const res = await apiFetch<{
@@ -239,7 +154,6 @@ export const api = {
       body: JSON.stringify({ name, email, password }),
     });
     setStoredToken(res.token);
-    clientCache.clearAll();
     return res;
   },
 
@@ -266,7 +180,6 @@ export const api = {
       body: JSON.stringify({ email, password }),
     });
     setStoredToken(res.token);
-    clientCache.clearAll();
     return res;
   },
 
@@ -276,7 +189,6 @@ export const api = {
       body: JSON.stringify(payload),
     });
     setStoredToken(res.token);
-    clientCache.clearAll();
     return res;
   },
 
@@ -289,7 +201,6 @@ export const api = {
       }
     );
     setStoredToken(res.token);
-    clientCache.clearAll();
     return res;
   },
 
@@ -298,7 +209,6 @@ export const api = {
       method: "POST",
     });
     setStoredToken(res.token);
-    clientCache.clearAll();
     return res;
   },
 
@@ -307,12 +217,10 @@ export const api = {
       await Promise.allSettled([apiFetch("/auth/logout", { method: "POST" }), signOutFirebase()]);
     } finally {
       setStoredToken(null);
-      clientCache.clearAll();
     }
   },
 
-  me: () =>
-    apiFetch<{ status: string; user: UserProfile; cloud_stats: CloudStats; scan_count: number }>("/auth/me"),
+  me: () => apiFetch<{ status: string; user: UserProfile; scan_count: number }>("/auth/me"),
 
   updateProfile: (payload: { name?: string; role?: string; preferences?: Record<string, unknown> }) =>
     apiFetch<{ status: string; user: UserProfile }>("/auth/profile", {
@@ -320,29 +228,17 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getSamples: async () => {
-    const cached = clientCache.get<{ status: string; samples: SampleFile[] }>("samples");
-    if (cached) return cached;
-    const data = await apiFetch<{ status: string; samples: SampleFile[] }>("/samples");
-    clientCache.set("samples", data, 300_000);
-    return data;
-  },
+  getSamples: () => apiFetch<{ status: string; samples: SampleFile[] }>("/samples"),
 
-  seedSampleWorkspace: async () => {
-    const res = await apiFetch<{ status: string; seeded_count: number }>("/samples/seed-workspace", {
-      method: "POST",
-    });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
-  },
+  seedSampleWorkspace: () =>
+    apiFetch<{ status: string; seeded_count: number }>("/samples/seed-workspace", { method: "POST" }),
 
   getWorkspaceOverview: () => apiFetch<WorkspaceOverviewResponse>("/workspace/overview"),
 
-  uploadScan: async (file: File) => {
+  uploadScan: (file: File) => {
     const formData = new FormData();
     formData.append("file", file);
-    const res = await apiFetch<{
+    return apiFetch<{
       status: string;
       scan_id: number;
       alerts_found: number;
@@ -353,13 +249,10 @@ export const api = {
       latency_ms: number;
       cloud_artifact_key: string;
     }>("/scan/upload", { method: "POST", body: formData });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
   },
 
-  scanSnippet: async (filename: string, code: string) => {
-    const res = await apiFetch<{
+  scanSnippet: (filename: string, code: string) =>
+    apiFetch<{
       status: string;
       scan_id: number;
       alerts_found: number;
@@ -372,53 +265,24 @@ export const api = {
     }>("/scan/snippet", {
       method: "POST",
       body: JSON.stringify({ filename, code }),
-    });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
-  },
+    }),
 
-  listScans: async () => {
-    const cached = clientCache.get<{ status: string; scans: ScanSummary[] }>("scans");
-    if (cached) return { ...cached, client_cache_hit: true };
-    const data = await apiFetch<{ status: string; scans: ScanSummary[] }>("/scans");
-    clientCache.set("scans", data, 20_000);
-    return { ...data, client_cache_hit: false };
-  },
+  listScans: () => apiFetch<{ status: string; scans: ScanSummary[] }>("/scans"),
 
-  activateScan: async (scanId: number) => {
-    const res = await apiFetch<{ status: string; scan_id: number }>(`/scans/${scanId}/activate`, {
-      method: "POST",
-    });
-    clientCache.invalidatePrefix("queue:");
-    return res;
-  },
+  activateScan: (scanId: number) =>
+    apiFetch<{ status: string; scan_id: number }>(`/scans/${scanId}/activate`, { method: "POST" }),
 
-  deleteScan: async (scanId: number) => {
-    const res = await apiFetch<{ status: string }>(`/scans/${scanId}`, { method: "DELETE" });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
-  },
+  deleteScan: (scanId: number) =>
+    apiFetch<{ status: string }>(`/scans/${scanId}`, { method: "DELETE" }),
 
-  getQueue: async (scanId?: number) => {
-    const key = `queue:${scanId ?? "active"}`;
-    const cached = clientCache.get<{
-      status: string;
-      scan: ScanSummary | null;
-      queue: QueueItem[];
-      cache_hit: boolean;
-    }>(key);
-    if (cached) return { ...cached, client_cache_hit: true };
+  getQueue: (scanId?: number) => {
     const query = scanId ? `?scan_id=${scanId}` : "";
-    const data = await apiFetch<{
+    return apiFetch<{
       status: string;
       scan: ScanSummary | null;
       queue: QueueItem[];
       cache_hit: boolean;
     }>(`/alerts/queue${query}`);
-    clientCache.set(key, data, 15_000);
-    return { ...data, client_cache_hit: false };
   },
 
   getComparison: (scanId?: number) => {
@@ -426,88 +290,46 @@ export const api = {
     return apiFetch<FileComparison>(`/files/compare${query}`);
   },
 
-  generatePatch: async (alertId: number, force = false) => {
-    const res = await apiFetch<{
+  generatePatch: (alertId: number, force = false) =>
+    apiFetch<{
       status: string;
       patch_id: number;
       diff: string;
       patch_status: string;
       generation_method?: string;
       explanation?: string;
-    }>(`/patches/generate?alert_id=${alertId}&force=${force}`, { method: "POST" });
-    clientCache.invalidatePrefix("queue:");
-    return res;
-  },
+    }>(`/patches/generate?alert_id=${alertId}&force=${force}`, { method: "POST" }),
 
-  validatePatch: async (patchId: number) => {
-    const res = await apiFetch<{
+  validatePatch: (patchId: number) =>
+    apiFetch<{
       status: string;
       patch_id: number;
       lint_result: string;
       final_status: string;
-    }>(`/patches/validate?patch_id=${patchId}`, { method: "POST" });
-    clientCache.invalidatePrefix("queue:");
-    return res;
-  },
+    }>(`/patches/validate?patch_id=${patchId}`, { method: "POST" }),
 
-  applyCustomPatch: async (alertId: number, replacementCode: string, explanation?: string) => {
-    const res = await apiFetch<{ status: string; patch: PatchResult }>("/patches/custom", {
+  applyCustomPatch: (alertId: number, replacementCode: string, explanation?: string) =>
+    apiFetch<{ status: string; patch: PatchResult }>("/patches/custom", {
       method: "POST",
       body: JSON.stringify({ alert_id: alertId, replacement_code: replacementCode, explanation }),
-    });
-    clientCache.invalidatePrefix("queue:");
-    return res;
-  },
+    }),
 
-  fixAll: async (scanId?: number) => {
+  fixAll: (scanId?: number) => {
     const query = scanId ? `?scan_id=${scanId}` : "";
-    const res = await apiFetch<{
+    return apiFetch<{
       status: string;
       patches: Record<string, PatchResult>;
       security_score: number;
     }>(`/patches/fix-all${query}`, { method: "POST" });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
   },
 
-  reviewDecision: async (patchId: number, decision: "approve" | "reject") => {
-    const res = await apiFetch<{
+  reviewDecision: (patchId: number, decision: "approve" | "reject") =>
+    apiFetch<{
       status: string;
       patch_id: number;
       final_status: string;
       security_score: number;
-    }>(`/reviews/decision?patch_id=${patchId}&decision=${decision}`, { method: "POST" });
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
-  },
-
-  getCacheStats: () => apiFetch<{ status: string; cache: CacheStats }>("/cache/stats"),
-
-  clearCache: async (namespace?: string) => {
-    clientCache.clearAll();
-    const query = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
-    return apiFetch<{ status: string; removed_entries: number; cache: CacheStats }>(`/cache/clear${query}`, {
-      method: "POST",
-    });
-  },
-
-  getCloudArtifacts: () =>
-    apiFetch<{ status: string; stats: CloudStats; artifacts: CloudArtifactItem[] }>("/cloud/artifacts"),
-
-  offloadScan: async (scanId: number) => {
-    const res = await apiFetch<{ status: string; scan_id: number; cloud: CloudStats }>(
-      `/cloud/offload/${scanId}`,
-      { method: "POST" }
-    );
-    clientCache.invalidatePrefix("queue:");
-    clientCache.invalidatePrefix("scans");
-    return res;
-  },
-
-  deleteCloudArtifact: (artifactId: number) =>
-    apiFetch<{ status: string }>(`/cloud/artifacts/${artifactId}`, { method: "DELETE" }),
+    }>(`/reviews/decision?patch_id=${patchId}&decision=${decision}`, { method: "POST" }),
 
   getAuditLogs: (limit = 30) => apiFetch<{ status: string; logs: AuditLogItem[] }>(`/audit/logs?limit=${limit}`),
 
@@ -522,23 +344,6 @@ export const api = {
     const ext = format === "sarif" ? "sarif.json" : format === "markdown" ? "md" : "json";
     return downloadAuthenticatedFile(`/files/export?${params.toString()}`, filename || `security-report.${ext}`);
   },
-
-  downloadCloudArtifact: (artifactId: number, filename = "artifact.txt") =>
-    downloadAuthenticatedFile(`/cloud/artifacts/${artifactId}/download`, filename),
-
-  listModelRules: () =>
-    apiFetch<{ status: string; rules: import("./types").CustomSecurityRuleItem[] }>("/model/rules"),
-
-  trainModelRule: (payload: import("./types").ModelTrainRulePayload) =>
-    apiFetch<{ status: string; rule: import("./types").CustomSecurityRuleItem }>("/model/train", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  deleteModelRule: (customRuleId: number) =>
-    apiFetch<{ status: string; deleted_id: number }>(`/model/rules/${customRuleId}`, {
-      method: "DELETE",
-    }),
 
   getOpenInVsCodeUrl: (scanId?: number | null, filename?: string | null) => {
     const params = new URLSearchParams();

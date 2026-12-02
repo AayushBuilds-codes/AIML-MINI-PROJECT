@@ -9,7 +9,6 @@ import type {
   PatchResult,
   ScanSummary,
   FileComparison,
-  CloudStats,
   AuditLogItem,
   SampleFile,
   WorkspaceOverviewResponse,
@@ -22,7 +21,7 @@ import { WorkbenchIDE } from "@/components/WorkbenchIDE";
 import { ScanHistoryPanel } from "@/components/ScanHistoryPanel";
 import { AuditConsole } from "@/components/AuditConsole";
 import { SettingsView } from "@/components/SettingsView";
-import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
+import { DevSecOpsLogo } from "@/components/BrandIcons";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -43,7 +42,6 @@ export default function DashboardPage() {
 
   const [samples, setSamples] = useState<SampleFile[]>([]);
   const [scans, setScans] = useState<ScanSummary[]>([]);
-  const [cloudStats, setCloudStats] = useState<CloudStats | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   const [scanning, setScanning] = useState(false);
@@ -95,7 +93,6 @@ export default function DashboardPage() {
     try {
       const me = await api.me();
       setUser(me.user);
-      setCloudStats(me.cloud_stats);
       const [sampleRes] = await Promise.all([api.getSamples(), loadWorkspaceData()]);
       setSamples(sampleRes.samples || []);
     } catch {
@@ -273,18 +270,6 @@ export default function DashboardPage() {
     }
   };
 
-  const handleOffloadScan = async () => {
-    if (!activeScan) return;
-    try {
-      const res = await api.offloadScan(activeScan.scan_id);
-      setCloudStats(res.cloud);
-      await refreshTelemetry();
-      pushToast("Offloaded to Cloud Vault", `${res.cloud.compression_savings_pct}% compression savings`, "success");
-    } catch (err) {
-      pushToast("Offload failed", err instanceof Error ? err.message : "Error", "error");
-    }
-  };
-
   const handleDeleteScan = async (scanId: number) => {
     try {
       await api.deleteScan(scanId);
@@ -387,7 +372,6 @@ export default function DashboardPage() {
       alertsCount={queue.length}
       fixedCount={fixedCount}
       scansCount={scans.length}
-      cloudStats={cloudStats}
       auditLogs={auditLogs}
       onFixAll={handleFixAll}
       fixingAll={fixingAll}
@@ -432,7 +416,6 @@ export default function DashboardPage() {
               onFixAll={handleFixAll}
               onDecision={(alertId, decision) => handleDecision(alertId, decision)}
               onCustomPatch={handleCustomPatch}
-              onOffloadScan={handleOffloadScan}
               onDeleteScan={() => (activeScan ? handleDeleteScan(activeScan.scan_id) : Promise.resolve())}
             />
           )}

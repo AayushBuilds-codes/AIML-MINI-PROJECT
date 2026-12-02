@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { VsCodeIcon } from "@/components/VsCodeIcon";
+import { VsCodeIcon } from "@/components/BrandIcons";
 import type { WorkspaceFinding, WorkspaceOverviewResponse } from "@/lib/types";
 
 type SignalSiftWorkspaceProps = {
