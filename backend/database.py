@@ -350,6 +350,7 @@ def store_cloud_artifact(
     filename: str,
     raw_content: str | bytes,
     replace_scan_type: bool = False,
+    commit: bool = True,
 ):
     import models
 
@@ -378,8 +379,11 @@ def store_cloud_artifact(
             existing_type.checksum = checksum
             existing_type.payload_b64 = payload_b64
             existing_type.storage_provider = "firebase_firestore"
-            db.commit()
-            db.refresh(existing_type)
+            if commit:
+                db.commit()
+                db.refresh(existing_type)
+            else:
+                db.flush()
             return existing_type
 
     existing = (
@@ -403,8 +407,11 @@ def store_cloud_artifact(
         payload_b64=payload_b64,
     )
     db.add(artifact)
-    db.commit()
-    db.refresh(artifact)
+    if commit:
+        db.commit()
+        db.refresh(artifact)
+    else:
+        db.flush()
     return artifact
 
 

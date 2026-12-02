@@ -62,25 +62,38 @@ def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.A
     current_text = get_scan_source_text(db, scan.user_id, scan.scan_id, "fixed_source")
     if current_text is None:
         raise HTTPException(status_code=404, detail="Source artifact not found in Firebase.")
-    lines = current_text.splitlines(keepends=True)
 
     new_lines = [line[2:] for line in (patch.diff or "").splitlines() if line.startswith("+ ")]
     if not new_lines:
         raise HTTPException(status_code=422, detail="Patch has no replacement code.")
 
-    line_index = max(0, (alert.line or 1) - 1)
-    if line_index >= len(lines):
-        raise HTTPException(status_code=422, detail="Original source line no longer exists.")
+    line_no = alert.line or 1
+    if (scan.language or "").lower() == "python":
+        sql_vars = set()
+        if "CWE-89" in (alert.cwe or "").upper():
+            import re as _re
+            m_var = _re.match(r"^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*\(", "\n".join(new_lines))
+            if m_var:
+                sql_vars.add(m_var.group(1))
+        fixed_text, err = patch_service._apply_lines_and_verify_python(
+            current_text, {line_no: new_lines}, sql_tuple_vars=sql_vars
+        )
+        if err:
+            raise HTTPException(status_code=422, detail=f"Patch failed full-file Python AST verification: {err}")
+    else:
+        lines = current_text.splitlines(keepends=True)
+        line_index = max(0, line_no - 1)
+        if line_index >= len(lines):
+            raise HTTPException(status_code=422, detail="Original source line no longer exists.")
+        file_line = lines[line_index]
+        indent = file_line[: len(file_line) - len(file_line.lstrip())]
+        newline = "\r\n" if "\r\n" in file_line else "\n"
+        lines[line_index : line_index + 1] = [
+            (line if line.startswith((" ", "\t")) else (indent + line if line.strip() else "")) + newline
+            for line in new_lines
+        ]
+        fixed_text = "".join(lines)
 
-    file_line = lines[line_index]
-    indent = file_line[: len(file_line) - len(file_line.lstrip())]
-    newline = "\r\n" if "\r\n" in file_line else "\n"
-    replacement = [
-        (line if line.startswith((" ", "\t")) else (indent + line if line.strip() else "")) + newline
-        for line in new_lines
-    ]
-    lines[line_index : line_index + 1] = replacement
-    fixed_text = "".join(lines)
     store_cloud_artifact(
         db,
         scan.user_id,
@@ -92,7 +105,7 @@ def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.A
     )
 
 
-def _refresh_scan_metrics(db: Session, scan: models.ScanSession):
+def _refresh_scan_metrics(db: Session, scan: models.ScanSession, commit: bool = True):
     alerts = db.query(models.Alert).filter(models.Alert.scan_id == scan.scan_id).all()
     approved_ids = set()
     for alert in alerts:
@@ -108,7 +121,10 @@ def _refresh_scan_metrics(db: Session, scan: models.ScanSession):
     scan.alerts_count = len(alerts)
     scan.fixed_count = len(approved_ids)
     scan.security_score = calculate_security_score(alerts, approved_ids)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     cache_memory.invalidate_prefix(f"queue:u{scan.user_id}:")
 
 
@@ -149,13 +165,12 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
         cloud_offloaded=True,
     )
     db.add(scan)
-    db.commit()
-    db.refresh(scan)
+    db.flush()
 
     firebase_ref = f"firebase://{user.user_id}/{scan.scan_id}/{safe_name}"
     scan.file_path = firebase_ref
-    raw_artifact = store_cloud_artifact(db, user.user_id, scan.scan_id, "raw_source", safe_name, content_bytes)
-    store_cloud_artifact(db, user.user_id, scan.scan_id, "fixed_source", f"fixed_{safe_name}", content_bytes)
+    raw_artifact = store_cloud_artifact(db, user.user_id, scan.scan_id, "raw_source", safe_name, content_bytes, commit=False)
+    store_cloud_artifact(db, user.user_id, scan.scan_id, "fixed_source", f"fixed_{safe_name}", content_bytes, commit=False)
     scan.cloud_artifact_key = raw_artifact.cloud_key
 
     for f in findings:
@@ -179,10 +194,10 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
                 code_snippet=f.get("code_snippet"),
             )
         )
-    db.commit()
+    db.flush()
 
-    run_intelligence_pipeline(db, scan_id=scan.scan_id)
-    _refresh_scan_metrics(db, scan)
+    run_intelligence_pipeline(db, scan_id=scan.scan_id, commit=False)
+    _refresh_scan_metrics(db, scan, commit=False)
 
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
     db.add(models.AuditLog(
@@ -587,17 +602,14 @@ def api_fix_all_alerts(scan_id: Optional[int] = None, user: models.User = Depend
     batch = patch_service.generate_and_validate_all_alerts(db, scan_id=scan.scan_id, user_id=user.user_id)
     for alert, patch, validation in batch:
         if patch.status == "Validated_Ready_For_Review":
-            _apply_patch_and_sync(db, scan, alert, patch)
             patch.status = "Approved_By_Human"
             db.add(models.ReviewDecision(patch_id=patch.patch_id, reviewer_role=user.role, decision="APPROVE_ALL"))
         patches_map[str(alert.alert_id)] = {
             "patch_id": patch.patch_id, "diff": patch.diff, "lint_result": validation.lint_result,
             "status": patch.status, "generation_method": patch.generation_method, "explanation": patch.explanation,
         }
-    db.commit()
-    _refresh_scan_metrics(db, scan)
     db.add(models.AuditLog(user_id=user.user_id, scan_id=scan.scan_id, action="FIX_ALL_APPLIED", category="AI_PATCH", details=f"Remediated {len(batch)} alerts."))
-    db.commit()
+    _refresh_scan_metrics(db, scan)
     return {"status": "success", "patches": patches_map, "security_score": scan.security_score}
 
 

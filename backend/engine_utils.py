@@ -249,7 +249,7 @@ def cluster_texts(docs: List[str], sim_threshold: float = 0.45) -> List[int]:
     return labels
 
 
-def run_intelligence_pipeline(db: Session, scan_id: int | None = None):
+def run_intelligence_pipeline(db: Session, scan_id: int | None = None, commit: bool = True):
     import models
 
     query = db.query(models.Alert).outerjoin(models.RiskAssessment).filter(models.RiskAssessment.alert_id.is_(None))
@@ -296,7 +296,8 @@ def run_intelligence_pipeline(db: Session, scan_id: int | None = None):
             similarity_score=0.92 if is_duplicate else 1.0,
             status="Clustered_Sibling" if is_duplicate else "Primary_Vector",
         ))
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def calculate_security_score(alerts: List[Any], approved_alert_ids: Set[int]) -> float:

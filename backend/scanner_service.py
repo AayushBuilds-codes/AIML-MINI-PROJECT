@@ -24,9 +24,9 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "confidence": "HIGH",
         "languages": None,
         "regex": re.compile(
-            r"""(?i)(secret|api[_-]?key|password|passwd|pwd|token|auth_key|aws_.*key|stripe_.*key)\s*[:=]\s*['"][A-Za-z0-9_\-!@#$%^&*+=/.]{6,}['"]"""
+            r"""(?i)(?:(?:self\.)?(?:[A-Za-z0-9_]*?(?:secret|api[_-]?key|password|passwd|pwd|token|auth_key|signing_key|db_pass)[A-Za-z0-9_]*)\s*[:=]\s*(?:os\.getenv\([^,]+,\s*)?['"][^'"]{4,}['"]|os\.getenv\(\s*['"][^'"]*(?:PASS|SECRET|KEY|TOKEN)[^'"]*['"]\s*,\s*['"][^'"]{4,}['"]\s*\))"""
         ),
-        "description": "Hardcoded credential or API secret detected in source code. Move secrets to environment variables or a secrets manager.",
+        "description": "Hardcoded credential, API secret, or fallback password detected. Load secrets exclusively from environment variables without hardcoded defaults.",
     },
     {
         "rule_id": "SQL_INJECTION_FORMAT",
@@ -35,9 +35,9 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "confidence": "HIGH",
         "languages": None,
         "regex": re.compile(
-            r"""(?i)(?:f['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*\{[^}]+\}|`[^`]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^`]*\$\{[^}]+\}|['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*['"]\s*(?:%\s*[A-Za-z_(]|(?:\+\s*[A-Za-z_])|\.format\s*\(|\.replace\s*\())"""
+            r"""(?i)(?:f['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*\{[^}]+\}|`[^`]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^`]*\$\{[^}]+\}|['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*['"]\s*(?:%\s*[A-Za-z_(]|(?:\+\s*[A-Za-z_(\[])|\.format\s*\(|\.replace\s*\())"""
         ),
-        "description": "Potential SQL injection via dynamic string interpolation or concatenation. Use parameterized queries instead.",
+        "description": "SQL injection via dynamic string formatting or concatenation. Use parameterized queries with bound parameters.",
     },
     {
         "rule_id": "COMMAND_INJECTION_EXEC",
@@ -46,9 +46,9 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "confidence": "HIGH",
         "languages": None,
         "regex": re.compile(
-            r"""(?i)\b(exec|execSync|os\.system|subprocess\.(run|Popen|call))\s*\(.*(shell\s*=\s*True|`|\$\{|\+|f['"])"""
+            r"""(?i)(?:\b(?:os\.system|os\.popen|subprocess\.(?:run|Popen|call|check_output|check_call))\s*\(.*(?:shell\s*=\s*True|os\.system|f['"]|\+)|(?<!\.)\b(?:exec|execSync|spawnSync)\s*\()"""
         ),
-        "description": "Unsanitized input passed to an OS shell execution primitive. Avoid shell=True and pass explicit argument arrays.",
+        "description": "Unsafe OS command or dynamic code execution. Avoid os.system(), shell=True, and exec(); pass explicit argument arrays.",
     },
     {
         "rule_id": "CODE_INJECTION_EVAL",
@@ -57,7 +57,7 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "confidence": "HIGH",
         "languages": {"python", "javascript", "typescript", "php", "ruby"},
         "regex": re.compile(r"""(?<!\.)\b(eval|new\s+Function)\s*\("""),
-        "description": "Dynamic code execution via eval()/Function() can allow arbitrary code execution. Replace with safe parsing (e.g. ast.literal_eval or JSON.parse).",
+        "description": "Dynamic code execution via eval()/Function(). Replace with ast.literal_eval() or JSON.parse().",
     },
     {
         "rule_id": "REFLECTED_XSS_HTML",
@@ -65,17 +65,17 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "severity": "HIGH",
         "confidence": "MEDIUM",
         "languages": {"javascript", "typescript", "python", "php", "html"},
-        "regex": re.compile(r"""(innerHTML\s*=|dangerouslySetInnerHTML|\$\{[^}]*(name|input|query|user|param)[^}]*\}|<h1[^>]*>\s*\$\{)"""),
-        "description": "Potential Cross-Site Scripting (XSS) from rendering unescaped user input inside HTML.",
+        "regex": re.compile(r"""(?:innerHTML\s*=|dangerouslySetInnerHTML|f['"][^'"]*<[a-zA-Z][^>]*>[^'"]*\{[^}]+\}|<h1[^>]*>\s*\$\{)"""),
+        "description": "Cross-Site Scripting (XSS) from unescaped user input rendered inside HTML. Escape with html.escape().",
     },
     {
         "rule_id": "PATH_TRAVERSAL_FS",
         "cwe": "CWE-22",
         "severity": "HIGH",
-        "confidence": "MEDIUM",
+        "confidence": "HIGH",
         "languages": {"javascript", "typescript", "python", "java", "go", "php"},
-        "regex": re.compile(r"""(?i)(readFile|readFileSync|sendFile|open)\s*\(.*(\$\{|f['"]|\+\s*filename|\+\s*file|\+\s*path)"""),
-        "description": "Potential Path Traversal when constructing file paths from user-controlled filenames. Canonicalize and enforce base-directory containment.",
+        "regex": re.compile(r"""(?i)(?:(?:readFile|readFileSync|sendFile|open)\s*\([^)\n]*(?:\$\{|f['"]|\+|os\.path\.join|req\.|request\.|filename|file_path|report)|\.extractall\s*\()"""),
+        "description": "Path Traversal or unsafe archive extraction. Enforce os.path.basename() containment or safe tar extraction filter.",
     },
     {
         "rule_id": "WEAK_HASH_CRYPTO",
@@ -83,17 +83,89 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "severity": "MEDIUM",
         "confidence": "HIGH",
         "languages": None,
-        "regex": re.compile(r"""(?i)(createHash\s*\(\s*['"](md5|sha1)['"]\)|hashlib\.(md5|sha1)\s*\()"""),
-        "description": "Use of broken or weak cryptographic hash algorithm (MD5/SHA-1). Migrate to bcrypt, Argon2, scrypt, or SHA-256+ with salt.",
+        "regex": re.compile(r"""(?i)(?:createHash\s*\(\s*['"](md5|sha1)['"]\)|hashlib\.(md5|sha1)\s*\()"""),
+        "description": "Use of broken cryptographic hash (MD5/SHA-1). Migrate to SHA-256 or stronger.",
+    },
+    {
+        "rule_id": "WEAK_PRNG_SECURITY",
+        "cwe": "CWE-330",
+        "severity": "HIGH",
+        "confidence": "HIGH",
+        "languages": {"python"},
+        "regex": re.compile(r"""\brandom\.(randint|randrange|choice|random|getrandbits)\s*\("""),
+        "description": "Predictable pseudo-random generator used where cryptographic randomness may be required. Use the secrets module.",
+    },
+    {
+        "rule_id": "TIMING_UNSAFE_COMPARE",
+        "cwe": "CWE-208",
+        "severity": "MEDIUM",
+        "confidence": "MEDIUM",
+        "languages": {"python"},
+        "regex": re.compile(r"""\b(?:[A-Za-z0-9_]*(?:sig|signature|hmac|digest|mac|expected_sig)[A-Za-z0-9_]*)\s*(?:==|!=)\s*[A-Za-z0-9_.]+"""),
+        "description": "String comparison (== / !=) on cryptographic signatures leaks timing side channels. Use hmac.compare_digest().",
+    },
+    {
+        "rule_id": "JWT_UNVERIFIED_DECODE",
+        "cwe": "CWE-347",
+        "severity": "CRITICAL",
+        "confidence": "HIGH",
+        "languages": {"python"},
+        "regex": re.compile(r"""verify_signature\s*[:=]\s*False"""),
+        "description": "JWT signature verification disabled. Set verify_signature to True.",
     },
     {
         "rule_id": "INSECURE_DESERIALIZATION",
         "cwe": "CWE-502",
+        "severity": "CRITICAL",
+        "confidence": "HIGH",
+        "languages": {"python"},
+        "regex": re.compile(r"""\b(?:pickle\.loads?|yaml\.load\s*\((?![^)]*SafeLoader)[^)]*\))"""),
+        "description": "Insecure deserialization via pickle or yaml.load(). Use json.loads() or yaml.safe_load().",
+    },
+    {
+        "rule_id": "XXE_UNSAFE_XML",
+        "cwe": "CWE-611",
         "severity": "HIGH",
         "confidence": "HIGH",
         "languages": {"python"},
-        "regex": re.compile(r"""\b(pickle\.loads|pickle\.load|yaml\.load\s*\([^)]*(?!Loader=yaml\.SafeLoader))"""),
-        "description": "Insecure deserialization can lead to remote code execution. Use json.loads or yaml.safe_load.",
+        "regex": re.compile(r"""\b(?:ET|ElementTree|minidom)\.fromstring\s*\("""),
+        "description": "XML parser vulnerable to XXE / entity expansion. Reject DTD/ENTITY declarations before parsing.",
+    },
+    {
+        "rule_id": "INSECURE_TEMPFILE_MKTEMP",
+        "cwe": "CWE-377",
+        "severity": "MEDIUM",
+        "confidence": "HIGH",
+        "languages": {"python"},
+        "regex": re.compile(r"""\btempfile\.mktemp\s*\("""),
+        "description": "Insecure tempfile.mktemp() race condition. Use tempfile.NamedTemporaryFile().",
+    },
+    {
+        "rule_id": "ASSERT_SECURITY_CHECK",
+        "cwe": "CWE-617",
+        "severity": "MEDIUM",
+        "confidence": "MEDIUM",
+        "languages": {"python"},
+        "regex": re.compile(r"""^\s*assert\s+.*(?:role|admin|auth|perm|token|owner|user)"""),
+        "description": "Security enforcement via assert can be stripped under python -O. Raise PermissionError explicitly.",
+    },
+    {
+        "rule_id": "MASS_ASSIGNMENT_SETATTR",
+        "cwe": "CWE-915",
+        "severity": "HIGH",
+        "confidence": "MEDIUM",
+        "languages": {"python"},
+        "regex": re.compile(r"""\bsetattr\s*\([^,]+,\s*[A-Za-z_][A-Za-z0-9_]*\s*,"""),
+        "description": "Unrestricted setattr() enables mass assignment of internal attributes. Enforce an attribute allowlist.",
+    },
+    {
+        "rule_id": "BIND_ALL_INTERFACES",
+        "cwe": "CWE-605",
+        "severity": "LOW",
+        "confidence": "HIGH",
+        "languages": None,
+        "regex": re.compile(r"""(?:host\s*[:=]\s*['"]0\.0\.0\.0['"]|['"]0\.0\.0\.0['"])"""),
+        "description": "Service binds to all network interfaces (0.0.0.0). Restrict to 127.0.0.1 unless explicitly required.",
     },
     {
         "rule_id": "TLS_VERIFICATION_DISABLED",
@@ -219,10 +291,10 @@ def scan_bytes(
 
     def _add_alert(item: Dict[str, Any]):
         line_no = max(1, int(item.get("line") or 1))
-        dedupe_key = (line_no, item.get("cwe"))
-        if dedupe_key in seen_keys:
+        # One primary actionable alert per line prevents duplicate/conflicting patches
+        if line_no in seen_keys:
             return
-        seen_keys.add(dedupe_key)
+        seen_keys.add(line_no)
         if not item.get("code_snippet") and 0 < line_no <= len(lines):
             item["code_snippet"] = lines[line_no - 1].strip()[:240]
         alerts.append(item)
@@ -245,10 +317,14 @@ def scan_bytes(
                 result = subprocess.run([bandit_executable, "-r", tmp_path, "-f", "json"], capture_output=True, text=True, timeout=60)
                 data = json.loads(result.stdout or '{"results": []}')
                 for finding in data.get("results", []):
+                    test_id = finding.get("test_id") or "Bandit-Finding"
+                    # Skip noisy import-only rules (B401-B415) since call sites are scanned directly
+                    if test_id.startswith("B4"):
+                        continue
                     line_no = finding.get("line_number") or 1
                     _add_alert({
                         "scanner": "Bandit",
-                        "rule_id": finding.get("test_id") or "Bandit-Finding",
+                        "rule_id": test_id,
                         "cwe": _cwe(finding, "Bandit"),
                         "line": line_no,
                         "raw_severity": _severity(finding, "Bandit"),

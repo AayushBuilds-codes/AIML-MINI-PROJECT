@@ -284,3 +284,113 @@ def test_dynamic_model_training_and_comparison():
     del_rule = client.delete(f"/model/rules/{rule_id}", headers=headers)
     assert del_rule.status_code == 200
     client.delete(f"/scans/{scan_id}", headers=headers)
+
+
+def test_complex_upload_fix_all_preserves_python_ast_and_semantics():
+    import ast
+    email = f"stress_{os.getpid()}@auraborealis.dev"
+    reg = client.post(
+        "/auth/register",
+        json={"name": "Stress Tester", "email": email, "password": "StrongPassword!123"},
+    )
+    assert reg.status_code == 200
+    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+    complex_code = '''import base64
+import hashlib
+import os
+import pickle
+import random
+import subprocess
+import tarfile
+import tempfile
+import xml.etree.ElementTree as ET
+import yaml
+import requests
+
+STRIPE_LIVE_API_KEY = "sk_live_hardcoded_secret_key_999"
+BIND_HOST = "0.0.0.0"
+
+class MerchantCore:
+    def __init__(self):
+        self.jwt_signing_secret = "super_secret_jwt_signing_key"
+        self.db_pass = os.getenv("DB_PASS", "fallback_secret_123")
+
+def otp():
+    return random.randint(100000, 999999)
+
+def verify_sig(expected_sig, actual_sig):
+    return expected_sig == actual_sig
+
+def sql_ops(conn, uid):
+    q1 = f"SELECT * FROM invoices WHERE user_id = '{uid}'"
+    conn.execute(q1)
+    conn.execute("UPDATE invoices SET status='paid' WHERE id = %s" % uid)
+    conn.execute("DELETE FROM sessions WHERE uid = " + uid)
+    conn.execute("INSERT INTO logs(msg) VALUES('{}')".format(uid))
+
+def eval_commission(commission_formula, gross_amount):
+    return eval(commission_formula, {"amount": gross_amount})
+
+def deserialize(raw_bytes, raw_yaml, xml_data):
+    session_blob = pickle.loads(raw_bytes)
+    parsed_rules = yaml.load(raw_yaml, Loader=yaml.Loader)
+    root = ET.fromstring(xml_data)
+    return dict(session_blob), parsed_rules, root
+
+def read_statement(report_name, archive_path, dest_dir):
+    with open("/var/www/receipts/" + report_name, "r") as report_handle:
+        data = report_handle.read()
+    with tarfile.open(archive_path) as tf:
+        tf.extractall(dest_dir)
+    tmp_name = tempfile.mktemp()
+    return data, tmp_name
+
+def run_ops(cmd, payload_name, obj, k, v, caller_role):
+    assert caller_role == "admin", "Forbidden"
+    setattr(obj, k, v)
+    requests.post("https://example.com", verify=False)
+    subprocess.run(cmd, shell=True)
+    os.system("echo " + payload_name)
+    return f"<h1>Hello {payload_name}</h1>"
+'''
+
+    up = client.post(
+        "/scan/upload",
+        headers=headers,
+        files={"file": ("enterprise_billing_gateway.py", complex_code.encode("utf-8"), "text/x-python")},
+    )
+    assert up.status_code == 200
+    scan_id = up.json()["scan_id"]
+    assert up.json()["alerts_found"] >= 15
+
+    fix_res = client.post(f"/patches/fix-all?scan_id={scan_id}", headers=headers)
+    assert fix_res.status_code == 200
+    assert fix_res.json()["security_score"] == 100.0
+
+    cmp_res = client.get(f"/files/compare?scan_id={scan_id}", headers=headers)
+    assert cmp_res.status_code == 200
+    fixed = cmp_res.json()["fixed_code"]
+
+    # Must parse as valid Python AST with ZERO IndentationError / SyntaxError!
+    ast.parse(fixed)
+
+    assert "sk_live_hardcoded_secret_key_999" not in fixed
+    assert "super_secret_jwt_signing_key" not in fixed
+    assert "fallback_secret_123" not in fixed
+    assert '"127.0.0.1"' in fixed
+    assert "secrets.SystemRandom().randint(" in fixed
+    assert "hmac.compare_digest(" in fixed
+    assert "conn.execute(*q1)" in fixed
+    assert "ast.literal_eval(commission_formula)" in fixed and '{"amount"' not in fixed
+    assert "json.loads(" in fixed
+    assert "yaml.safe_load(raw_yaml)" in fixed
+    assert "with open(" in fixed and "as report_handle:" in fixed
+    assert "filter='data'" in fixed
+    assert "NamedTemporaryFile(delete=False).name" in fixed
+    assert "verify=True" in fixed
+    assert "shlex.split(" in fixed and "shell=False" in fixed
+    assert "html.escape(" in fixed
+    assert "raise PermissionError(" in fixed
+
+    client.delete(f"/scans/{scan_id}", headers=headers)
