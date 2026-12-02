@@ -43,39 +43,29 @@ DEFAULT_WEBSITE_KNOWLEDGE: List[Dict[str, str]] = [
         ),
     },
     {
-        "title": "Hybrid SAST Scanners & ML Risk Scoring",
+        "title": "Supported Languages & Vulnerabilities",
         "category": "Security Engine",
-        "keywords": "sast bandit semgrep ml risk score priority cwe clustering",
+        "keywords": "language languages detect python javascript typescript java go php rust sql cwe sast bandit semgrep",
         "content": (
-            "Aura runs a Hybrid SAST pipeline combining Bandit (for Python), Semgrep (if installed), and AuraSAST multi-language pattern rules covering CWE-89 (SQL Injection), CWE-798 (Hardcoded Secrets), CWE-78 (Command Injection), CWE-94 (Code Injection/eval), CWE-79 (XSS), CWE-22 (Path Traversal), CWE-327 (Weak Crypto), CWE-502 (Insecure Deserialization), and CWE-295 (Disabled TLS). "
-            "An ML Risk & Clustering pipeline uses TF-IDF + Agglomerative Clustering to group duplicate findings and compute a Security Posture Score (0-100)."
+            "DevSecOps scans Python, JavaScript, TypeScript, Java, Go, PHP, Ruby, C/C++, C#, Rust, SQL, Shell, YAML, and JSON. "
+            "It detects SQL Injection (CWE-89), Hardcoded Secrets (CWE-798), Command Injection (CWE-78), Code Injection like eval/exec (CWE-94/CWE-95), XSS (CWE-79), Path Traversal (CWE-22), Weak Crypto (CWE-327), Insecure Deserialization (CWE-502), and Disabled TLS (CWE-295)."
         ),
     },
     {
-        "title": "AI Auto-Patching & Sandbox Validation",
+        "title": "Patching & Old vs New Comparison",
         "category": "Remediation",
-        "keywords": "ai patch fix all edit inline regenerate ast validation",
+        "keywords": "patch fix compare old new diff split edit validate approve",
         "content": (
-            "Each finding can be remediated individually ('Generate AI Remediation'), customized inline ('Edit'), regenerated ('Regenerate'), or fixed in batch ('Fix All'). "
-            "Patches are generated using Google Gemini AI with deterministic CWE-aware security fallbacks, then verified by the Sandbox Validator (Python AST parsing / syntax validation) before you click 'Apply Fix'."
+            "Select any finding to generate a syntax-validated patch, click 'Compare' for a side-by-side Old vs New diff, or use 'Split Diff' in the Scanner before approving or exporting SARIF/fixed code."
         ),
     },
     {
-        "title": "Hybrid Cache Memory (L0 / L1 / L2)",
-        "category": "Performance & Cache",
-        "keywords": "cache memory hit rate redis l1 l0 purge clear speed",
+        "title": "VS Code Extension & Firebase Per-Account Storage",
+        "category": "Integration",
+        "keywords": "vs code vscode extension firebase firestore storage upload account",
         "content": (
-            "Aura uses a multi-tier Cache Memory system: L0 Client Browser Cache (in-memory + sessionStorage), L1 Backend LRU+TTL Memory Cache (memoizing SHA-256 scan results, AI patches, and user queues), and optional L2 Upstash Redis when REDIS_URL is configured. "
-            "Inspect live hit rates, memory usage, and active keys under the 'Cache & Cloud' tab, or click 'Purge' to clear cached entries."
-        ),
-    },
-    {
-        "title": "Per-Account Cloud Vault & Cold Offloading",
-        "category": "Cloud Storage",
-        "keywords": "cloud vault offload compress zlib storage unnecessary cold data",
-        "content": (
-            "Heavy or cold artifacts—such as raw uploaded files, hardened source files, and SARIF audit archives—are automatically zlib-compressed and stored per user account in the Cloud Vault (backed by Supabase PostgreSQL/Storage in production or compressed local vault in development). "
-            "Clicking 'Offload' archives cold blobs to the Cloud Vault and deletes temporary local files while transparently hydrating them whenever you view diffs or download later."
+            "Click any VS Code button in the app to open your scan directly in VS Code with inline diagnostics and native vscode.diff comparison. "
+            "All uploaded files, scans, and patches are stored per user account in Firebase Firestore with zero local files."
         ),
     },
     {
@@ -86,21 +76,20 @@ DEFAULT_WEBSITE_KNOWLEDGE: List[Dict[str, str]] = [
             "Press Ctrl+K (or Cmd+K) anywhere in the platform to open the Command Palette. You can jump between Workbench, Scan Registry, Cache & Cloud, Audit & Telemetry, and Settings, load security samples, run Fix All, offload scans, or purge cache."
         ),
     },
-    {
-        "title": "Dynamic Assistant Training & Feedback",
-        "category": "AI Guide",
-        "keywords": "train assistant llm teach knowledge base feedback custom",
-        "content": (
-            "You can dynamically train this AI Assistant anytime using the 'Train AI' tab inside the AI Guide panel. Add custom security guidelines, internal compliance rules, or website Q&As—they are immediately indexed into the database and TF-IDF retriever for instant use in subsequent questions."
-        ),
-    },
 ]
 
 
 def ensure_default_knowledge(db: Session):
-    if db.query(models.KnowledgeEntry).count() > 0:
-        return
+    existing_titles = {
+        row[0]
+        for row in db.query(models.KnowledgeEntry.title)
+        .filter(models.KnowledgeEntry.source == "seeded")
+        .all()
+    }
+    added = False
     for item in DEFAULT_WEBSITE_KNOWLEDGE:
+        if item["title"] in existing_titles:
+            continue
         db.add(
             models.KnowledgeEntry(
                 user_id=None,
@@ -111,7 +100,9 @@ def ensure_default_knowledge(db: Session):
                 source="seeded",
             )
         )
-    db.commit()
+        added = True
+    if added:
+        db.commit()
 
 
 def list_knowledge(db: Session, user_id: Optional[int] = None) -> List[models.KnowledgeEntry]:
