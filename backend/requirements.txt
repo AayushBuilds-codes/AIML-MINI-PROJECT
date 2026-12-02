@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 sqlalchemy
-psycopg2-binary
+firebase-admin
 pydantic
 python-dotenv
 google-genai

@@ -22,6 +22,8 @@ npm-debug.log*
 .env.*
 backend/.env
 frontend/.env*
+*firebase-adminsdk*.json
+backend/firebase-service-account*.json
 !.env.example
 !backend/.env.example
 !frontend/.env.example

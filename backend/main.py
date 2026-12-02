@@ -11,7 +11,8 @@ BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from database import Base, engine  # noqa: E402
+from database import Base, SessionLocal, engine  # noqa: E402
+import firebase_db  # noqa: E402
 import models  # noqa: E402, F401
 from routers import assistant_routes, auth_routes, scan_routes, vault_routes  # noqa: E402
 
@@ -53,6 +54,7 @@ def _run_schema_migrations():
 
 
 _run_schema_migrations()
+firebase_db.init_and_hydrate(SessionLocal)
 
 app = FastAPI(title="Aura DevSecOps AI Engine", version="2.0.0")
 
