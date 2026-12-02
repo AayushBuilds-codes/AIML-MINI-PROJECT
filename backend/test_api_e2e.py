@@ -211,3 +211,76 @@ def test_firebase_auth_and_signal_sift_workspace(monkeypatch):
     # Clean up seeded scans
     for repo in ov_data["repositories"]:
         client.delete(f"/scans/{repo['scan_id']}", headers=headers)
+
+
+def test_dynamic_model_training_and_comparison():
+    email = f"trainer_{os.getpid()}@auraborealis.dev"
+    reg = client.post(
+        "/auth/register",
+        json={"name": "Trainer Tester", "email": email, "password": "StrongPassword!123"},
+    )
+    assert reg.status_code == 200
+    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+    # 1. Train custom model rule
+    train_res = client.post(
+        "/model/train",
+        headers=headers,
+        json={
+            "rule_name": "CUSTOM_DANGEROUS_EXEC",
+            "cwe": "CWE-95",
+            "severity": "CRITICAL",
+            "language": "python",
+            "pattern": "dangerous_exec(",
+            "replacement_code": "safe_runner(payload)",
+            "description": "Custom trained rule replacing dangerous_exec with safe_runner",
+        },
+    )
+    assert train_res.status_code == 200
+    rule_id = train_res.json()["rule"]["custom_rule_id"]
+
+    # 2. Scan snippet matching the trained rule
+    scan_res = client.post(
+        "/scan/snippet",
+        headers=headers,
+        json={
+            "filename": "custom_test.py",
+            "code": "def run(payload):\n    return dangerous_exec(payload)\n",
+        },
+    )
+    assert scan_res.status_code == 200
+    scan_data = scan_res.json()
+    scan_id = scan_data["scan_id"]
+    queue_res = client.get(f"/alerts/queue?scan_id={scan_id}", headers=headers)
+    assert queue_res.status_code == 200
+    matching = [a for a in queue_res.json()["queue"] if a["rule_id"] == "CUSTOM_DANGEROUS_EXEC"]
+    assert len(matching) == 1
+    alert_id = matching[0]["alert_id"]
+
+    # 3. Generate patch -> uses Trained_Custom_Model
+    patch_res = client.post(f"/patches/generate?alert_id={alert_id}", headers=headers)
+    assert patch_res.status_code == 200
+    patch_data = patch_res.json()
+    assert patch_data["generation_method"] == "Trained_Custom_Model"
+    assert "safe_runner(payload)" in patch_data["diff"]
+
+    # 4. Validate & approve patch & verify Old vs New comparison
+    val_res = client.post(f"/patches/validate?patch_id={patch_data['patch_id']}", headers=headers)
+    assert val_res.status_code == 200
+
+    approve_res = client.post(
+        f"/reviews/decision?patch_id={patch_data['patch_id']}&decision=approve",
+        headers=headers,
+    )
+    assert approve_res.status_code == 200
+
+    cmp_res = client.get(f"/files/compare?scan_id={scan_id}", headers=headers)
+    assert cmp_res.status_code == 200
+    cmp = cmp_res.json()
+    assert "dangerous_exec(payload)" in cmp["original_code"]
+    assert "safe_runner(payload)" in cmp["fixed_code"]
+
+    # 5. Cleanup
+    del_rule = client.delete(f"/model/rules/{rule_id}", headers=headers)
+    assert del_rule.status_code == 200
+    client.delete(f"/scans/{scan_id}", headers=headers)

@@ -118,10 +118,10 @@ export function SentinelLanding({ onLaunchSandbox, launching }: SentinelLandingP
         <div className="mx-auto flex h-[68px] max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2f45b2] text-sm font-bold text-white shadow-xs">
-              S
+              D
             </div>
             <span className="text-base font-semibold tracking-tight text-[var(--foreground)]">
-              Sentinel
+              DevSecOps
             </span>
           </Link>
 
@@ -182,7 +182,7 @@ export function SentinelLanding({ onLaunchSandbox, launching }: SentinelLandingP
               Fewer alerts. Faster fixes. Proven compliance.
             </h1>
             <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300">
-              Sentinel filters security scanner noise down to the issues that matter, then patches
+              DevSecOps filters security scanner noise down to the issues that matter, then patches
               them automatically with syntax-validated fixes—completely free for developers and teams.
             </p>
 
@@ -430,7 +430,7 @@ export function SentinelLanding({ onLaunchSandbox, launching }: SentinelLandingP
 
       <footer className="mt-auto border-t border-[var(--border)] bg-[var(--card)] py-6 text-xs text-[var(--muted-foreground)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
-          <span>© 2026 Sentinel DevSecOps · Free to use</span>
+          <span>© 2026 DevSecOps · Free to use</span>
           <span>Firebase Auth · Per-Account Cloud Vault</span>
         </div>
       </footer>

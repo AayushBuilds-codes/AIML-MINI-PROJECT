@@ -525,4 +525,28 @@ export const api = {
 
   downloadCloudArtifact: (artifactId: number, filename = "artifact.txt") =>
     downloadAuthenticatedFile(`/cloud/artifacts/${artifactId}/download`, filename),
+
+  listModelRules: () =>
+    apiFetch<{ status: string; rules: import("./types").CustomSecurityRuleItem[] }>("/model/rules"),
+
+  trainModelRule: (payload: import("./types").ModelTrainRulePayload) =>
+    apiFetch<{ status: string; rule: import("./types").CustomSecurityRuleItem }>("/model/train", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteModelRule: (customRuleId: number) =>
+    apiFetch<{ status: string; deleted_id: number }>(`/model/rules/${customRuleId}`, {
+      method: "DELETE",
+    }),
+
+  getOpenInVsCodeUrl: (scanId?: number | null, filename?: string | null) => {
+    const params = new URLSearchParams();
+    if (scanId) params.set("scan_id", String(scanId));
+    if (filename) params.set("filename", filename);
+    const token = getStoredToken();
+    if (token) params.set("token", token);
+    params.set("api", getApiUrl());
+    return `vscode://devsecops-ai.devsecops-vscode/open?${params.toString()}`;
+  },
 };

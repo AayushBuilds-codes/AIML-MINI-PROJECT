@@ -20,6 +20,7 @@ import {
   Wand2,
   Download,
   LogIn,
+  BrainCircuit,
 } from "lucide-react";
 import type {
   UserProfile,
@@ -37,6 +38,7 @@ export type NavSection =
   | "queue"
   | "review"
   | "workbench"
+  | "trainer"
   | "history"
   | "vault"
   | "console"
@@ -75,6 +77,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   queue: "Alert queue",
   review: "Patch review",
   workbench: "Code scanner",
+  trainer: "Model trainer",
   history: "Scan history",
   vault: "Cloud vault",
   console: "Audit & checks",
@@ -147,6 +150,11 @@ export function AppShell({
       label: "Code scanner",
       icon: <TerminalSquare className="h-4 w-4" />,
       badge: alertsCount > 0 ? `${fixedCount}/${alertsCount}` : undefined,
+    },
+    {
+      id: "trainer",
+      label: "Model trainer",
+      icon: <BrainCircuit className="h-4 w-4" />,
     },
     {
       id: "history",

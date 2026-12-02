@@ -248,3 +248,26 @@ export type KnowledgeEntryItem = {
   hit_count: number;
   created_at?: string | null;
 };
+
+export type CustomSecurityRuleItem = {
+  custom_rule_id: number;
+  rule_name: string;
+  cwe: string;
+  severity: string;
+  language: string;
+  pattern: string;
+  replacement_code: string;
+  description?: string | null;
+  hit_count: number;
+  created_at?: string | null;
+};
+
+export type ModelTrainRulePayload = {
+  rule_name: string;
+  cwe: string;
+  severity: string;
+  language: string;
+  pattern: string;
+  replacement_code: string;
+  description?: string;
+};

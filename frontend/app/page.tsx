@@ -22,6 +22,7 @@ import { AppShell, type NavSection } from "@/components/AppShell";
 import { SentinelLanding } from "@/components/SentinelLanding";
 import { SignalSiftWorkspace } from "@/components/SignalSiftWorkspace";
 import { WorkbenchIDE } from "@/components/WorkbenchIDE";
+import { ModelTrainerPanel } from "@/components/ModelTrainerPanel";
 import { CacheAndCloudPanel } from "@/components/CacheAndCloudPanel";
 import { ScanHistoryPanel } from "@/components/ScanHistoryPanel";
 import { AuditConsole } from "@/components/AuditConsole";
@@ -456,6 +457,8 @@ export default function DashboardPage() {
               onDeleteScan={() => (activeScan ? handleDeleteScan(activeScan.scan_id) : Promise.resolve())}
             />
           )}
+
+          {activeSection === "trainer" && <ModelTrainerPanel />}
 
           {activeSection === "history" && (
             <ScanHistoryPanel

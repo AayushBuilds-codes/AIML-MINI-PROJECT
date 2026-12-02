@@ -94,6 +94,16 @@ class AssistantFeedbackRequest(BaseModel):
     correction: Optional[str] = None
 
 
+class ModelTrainRuleRequest(BaseModel):
+    rule_name: str = Field(..., min_length=2, max_length=80)
+    cwe: str = Field(default="CWE-20", min_length=2, max_length=32)
+    severity: str = Field(default="HIGH", min_length=3, max_length=16)
+    language: str = Field(default="all", min_length=1, max_length=32)
+    pattern: str = Field(..., min_length=2, max_length=500)
+    replacement_code: str = Field(..., min_length=1, max_length=1000)
+    description: Optional[str] = Field(default=None, max_length=500)
+
+
 class AlertResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

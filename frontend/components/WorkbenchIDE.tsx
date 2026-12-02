@@ -16,6 +16,8 @@ import {
   FileCode2,
   Download,
   ChevronDown,
+  Code2,
+  ExternalLink,
 } from "lucide-react";
 import type {
   QueueItem,
@@ -263,15 +265,25 @@ export function WorkbenchIDE({
               ))}
             </div>
 
-            {comparison && codeTab !== "editor" && (
-              <button
-                onClick={handleCopyFixed}
-                className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-mono text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            <div className="flex items-center gap-2">
+              {comparison && codeTab !== "editor" && (
+                <button
+                  onClick={handleCopyFixed}
+                  className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-mono text-[11px] text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                >
+                  {copied ? <Check className="h-3 w-3 text-teal-300" /> : <Copy className="h-3 w-3" />}
+                  {copied ? "Copied hardened" : "Copy hardened"}
+                </button>
+              )}
+              <a
+                href={api.getOpenInVsCodeUrl(scan?.scan_id, scan?.filename)}
+                className="inline-flex items-center gap-1 rounded border border-teal-500/35 bg-teal-500/10 px-2 py-1 font-mono text-[11px] text-teal-300 transition hover:bg-teal-500/20"
               >
-                {copied ? <Check className="h-3 w-3 text-teal-300" /> : <Copy className="h-3 w-3" />}
-                {copied ? "Copied hardened" : "Copy hardened"}
-              </button>
-            )}
+                <Code2 className="h-3 w-3" />
+                VS Code
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            </div>
           </div>
 
           {codeTab === "editor" ? (

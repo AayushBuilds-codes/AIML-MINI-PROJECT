@@ -13,7 +13,12 @@ import {
   FileCode2,
   ShieldAlert,
   Lock,
+  GitCompareArrows,
+  Code2,
+  ExternalLink,
+  X,
 } from "lucide-react";
+import { api } from "@/lib/api";
 import type { WorkspaceFinding, WorkspaceOverviewResponse } from "@/lib/types";
 
 type SignalSiftWorkspaceProps = {
@@ -240,6 +245,73 @@ export function SignalSiftWorkspace({
 
   const selectedFinding =
     filteredFindings.find((f) => f.alert_id === selectedAlertId) || filteredFindings[0] || null;
+
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareLoading, setCompareLoading] = useState(false);
+  const [compareData, setCompareData] = useState<{
+    filename: string;
+    oldCode: string;
+    newCode: string;
+    targetLine: number;
+  } | null>(null);
+
+  const handleOpenCompare = async (finding: WorkspaceFinding) => {
+    setCompareOpen(true);
+    setCompareLoading(true);
+    const applyPatchPreview = (original: string, targetLine: number, diff?: string | null) => {
+      if (!diff) return original;
+      const plusLines = diff
+        .split("\n")
+        .filter((l) => l.startsWith("+ "))
+        .map((l) => l.slice(2));
+      if (!plusLines.length) return original;
+      const lines = original.split("\n");
+      const idx = Math.max(0, Math.min(lines.length - 1, (targetLine || 1) - 1));
+      lines.splice(idx, 1, ...plusLines);
+      return lines.join("\n");
+    };
+
+    try {
+      if (isAuthenticated && !usingPreview) {
+        const res = await api.getComparison(finding.scan_id);
+        const orig = res.original_code || "";
+        let updated = res.fixed_code || orig;
+        if (finding.patch && finding.patch.status !== "Approved_By_Human") {
+          updated = applyPatchPreview(orig, finding.line, finding.patch.diff);
+        }
+        setCompareData({
+          filename: res.filename || finding.file_path,
+          oldCode: orig,
+          newCode: updated,
+          targetLine: finding.line,
+        });
+      } else {
+        const oldSnippet = finding.code_snippet || "// Vulnerable line";
+        const newSnippet = finding.patch?.diff
+          ? finding.patch.diff
+              .split("\n")
+              .filter((l) => l.startsWith("+ "))
+              .map((l) => l.slice(2))
+              .join("\n")
+          : oldSnippet;
+        setCompareData({
+          filename: finding.file_path,
+          oldCode: oldSnippet,
+          newCode: newSnippet,
+          targetLine: finding.line,
+        });
+      }
+    } catch {
+      setCompareData({
+        filename: finding.file_path,
+        oldCode: finding.code_snippet || "",
+        newCode: finding.patch?.diff || finding.code_snippet || "",
+        targetLine: finding.line,
+      });
+    } finally {
+      setCompareLoading(false);
+    }
+  };
 
   const heroTitle =
     mode === "overview"
@@ -657,6 +729,26 @@ export function SignalSiftWorkspace({
               )}
 
               <div className="mt-auto space-y-2 border-t border-[var(--border)] pt-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenCompare(selectedFinding)}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
+                  >
+                    <GitCompareArrows className="h-3.5 w-3.5 text-[var(--primary)]" />
+                    Compare Old vs New
+                  </button>
+                  {isAuthenticated && !usingPreview && (
+                    <a
+                      href={api.getOpenInVsCodeUrl(selectedFinding.scan_id, selectedFinding.file_path)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
+                    >
+                      <Code2 className="h-3.5 w-3.5 text-[var(--primary)]" />
+                      VS Code
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
                 {usingPreview ? (
                   <button
                     type="button"
@@ -739,6 +831,96 @@ export function SignalSiftWorkspace({
           )}
         </aside>
       </div>
+
+      {compareOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Old vs New Code Comparison"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+        >
+          <div className="flex max-h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+              <div className="flex items-center gap-2">
+                <GitCompareArrows className="h-4 w-4 text-[var(--primary)]" />
+                <span className="text-sm font-semibold text-[var(--foreground)]">
+                  Old vs New Code Comparison
+                </span>
+                {compareData && (
+                  <span className="font-mono text-xs text-[var(--muted-foreground)]">
+                    · {compareData.filename} (L{compareData.targetLine})
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompareOpen(false)}
+                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {compareLoading || !compareData ? (
+              <div className="p-8 text-center text-xs text-[var(--muted-foreground)]">
+                Loading side-by-side comparison...
+              </div>
+            ) : (
+              <div className="grid flex-1 grid-cols-1 divide-y divide-[var(--border)] overflow-auto md:grid-cols-2 md:divide-x md:divide-y-0">
+                <div className="flex flex-col">
+                  <div className="border-b border-[var(--border)] bg-rose-500/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-rose-500">
+                    OLD CODE (Vulnerable)
+                  </div>
+                  <pre className="flex-1 overflow-auto p-3 font-mono text-xs leading-5 text-[var(--foreground)]">
+                    {compareData.oldCode.split("\n").map((line, i) => {
+                      const newLines = compareData.newCode.split("\n");
+                      const changed = newLines[i] !== line;
+                      return (
+                        <div
+                          key={i}
+                          className={`flex gap-3 px-1.5 ${
+                            changed ? "bg-rose-500/15 text-rose-400" : ""
+                          }`}
+                        >
+                          <span className="w-7 shrink-0 select-none text-right text-[var(--muted-foreground)]">
+                            {i + 1}
+                          </span>
+                          <span className="whitespace-pre">{line}</span>
+                        </div>
+                      );
+                    })}
+                  </pre>
+                </div>
+
+                <div className="flex flex-col">
+                  <div className="border-b border-[var(--border)] bg-emerald-500/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-emerald-500">
+                    NEW CODE (Patched)
+                  </div>
+                  <pre className="flex-1 overflow-auto p-3 font-mono text-xs leading-5 text-[var(--foreground)]">
+                    {compareData.newCode.split("\n").map((line, i) => {
+                      const oldLines = compareData.oldCode.split("\n");
+                      const changed = oldLines[i] !== line;
+                      return (
+                        <div
+                          key={i}
+                          className={`flex gap-3 px-1.5 ${
+                            changed ? "bg-emerald-500/15 text-emerald-400" : ""
+                          }`}
+                        >
+                          <span className="w-7 shrink-0 select-none text-right text-[var(--muted-foreground)]">
+                            {i + 1}
+                          </span>
+                          <span className="whitespace-pre">{line}</span>
+                        </div>
+                      );
+                    })}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

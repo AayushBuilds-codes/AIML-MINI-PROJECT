@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from sqlalchemy.orm import Session
 
+import assistant_service
 import auth_service
 import ml_service
 import models
@@ -164,7 +165,15 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
     Path(file_path).write_bytes(content_bytes)
     shutil.copyfile(file_path, fixed_path)
 
-    language, findings, cache_hit = scan_file(file_path, safe_name)
+    custom_rules = (
+        db.query(models.CustomSecurityRule)
+        .filter(
+            (models.CustomSecurityRule.user_id == user.user_id)
+            | (models.CustomSecurityRule.user_id.is_(None))
+        )
+        .all()
+    )
+    language, findings, cache_hit = scan_file(file_path, safe_name, custom_rules=custom_rules)
     scanner_names = sorted({f["scanner"] for f in findings if f["rule_id"] != "SCANNER_UNAVAILABLE"}) or ["AuraSAST"]
     line_count = len(content_bytes.decode("utf-8", errors="replace").splitlines())
 
@@ -728,3 +737,148 @@ def export_security_report(format: str = Query("json", pattern="^(json|sarif|mar
         "language": scan.language, "security_score": scan.security_score,
         "alerts": [{"alert_id": a.alert_id, "rule_id": a.rule_id, "cwe": a.cwe, "severity": a.raw_severity, "line": a.line, "description": a.description} for a in alerts],
     }
+
+
+@router.get("/model/rules")
+def list_trained_model_rules(
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    rules = (
+        db.query(models.CustomSecurityRule)
+        .filter(
+            (models.CustomSecurityRule.user_id == user.user_id)
+            | (models.CustomSecurityRule.user_id.is_(None))
+        )
+        .order_by(models.CustomSecurityRule.custom_rule_id.desc())
+        .all()
+    )
+    return {
+        "status": "success",
+        "rules": [
+            {
+                "custom_rule_id": r.custom_rule_id,
+                "rule_name": r.rule_name,
+                "cwe": r.cwe,
+                "severity": r.severity,
+                "language": r.language,
+                "pattern": r.pattern,
+                "replacement_code": r.replacement_code,
+                "description": r.description,
+                "hit_count": r.hit_count or 0,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rules
+        ],
+    }
+
+
+@router.post("/model/train")
+def train_dynamic_model_rule(
+    payload: schemas.ModelTrainRuleRequest,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    clean_name = payload.rule_name.strip().upper().replace(" ", "_")
+    rule = (
+        db.query(models.CustomSecurityRule)
+        .filter(
+            models.CustomSecurityRule.user_id == user.user_id,
+            models.CustomSecurityRule.rule_name == clean_name,
+        )
+        .first()
+    )
+    if rule:
+        rule.cwe = payload.cwe.strip().upper()
+        rule.severity = payload.severity.strip().upper()
+        rule.language = payload.language.strip().lower()
+        rule.pattern = payload.pattern
+        rule.replacement_code = payload.replacement_code
+        rule.description = payload.description or f"User-trained rule {clean_name}"
+    else:
+        rule = models.CustomSecurityRule(
+            user_id=user.user_id,
+            rule_name=clean_name,
+            cwe=payload.cwe.strip().upper(),
+            severity=payload.severity.strip().upper(),
+            language=payload.language.strip().lower(),
+            pattern=payload.pattern,
+            replacement_code=payload.replacement_code,
+            description=payload.description or f"User-trained rule {clean_name}",
+        )
+        db.add(rule)
+
+    db.commit()
+    db.refresh(rule)
+
+    try:
+        assistant_service.train_knowledge(
+            db,
+            topic=f"Trained Rule: {rule.rule_name} ({rule.cwe})",
+            content=(
+                f"Pattern: {rule.pattern}\n"
+                f"Language: {rule.language} | Severity: {rule.severity}\n"
+                f"Secure replacement:\n{rule.replacement_code}\n"
+                f"{rule.description or ''}"
+            ),
+            tags=f"trained-rule,{rule.cwe},{rule.language}",
+            user_id=user.user_id,
+        )
+    except Exception:
+        pass
+
+    db.add(
+        models.AuditLog(
+            user_id=user.user_id,
+            action="MODEL_RULE_TRAINED",
+            category="MODEL_TRAINING",
+            details=f"Trained dynamic rule {rule.rule_name} ({rule.cwe}) for {rule.language}.",
+        )
+    )
+    db.commit()
+
+    return {
+        "status": "success",
+        "rule": {
+            "custom_rule_id": rule.custom_rule_id,
+            "rule_name": rule.rule_name,
+            "cwe": rule.cwe,
+            "severity": rule.severity,
+            "language": rule.language,
+            "pattern": rule.pattern,
+            "replacement_code": rule.replacement_code,
+            "description": rule.description,
+            "hit_count": rule.hit_count or 0,
+            "created_at": rule.created_at.isoformat() if rule.created_at else None,
+        },
+    }
+
+
+@router.delete("/model/rules/{custom_rule_id}")
+def delete_trained_model_rule(
+    custom_rule_id: int,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    rule = (
+        db.query(models.CustomSecurityRule)
+        .filter(
+            models.CustomSecurityRule.custom_rule_id == custom_rule_id,
+            models.CustomSecurityRule.user_id == user.user_id,
+        )
+        .first()
+    )
+    if not rule:
+        raise HTTPException(status_code=404, detail="Trained rule not found.")
+    rule_name = rule.rule_name
+    db.delete(rule)
+    db.add(
+        models.AuditLog(
+            user_id=user.user_id,
+            action="MODEL_RULE_DELETED",
+            category="MODEL_TRAINING",
+            details=f"Deleted trained rule {rule_name}.",
+        )
+    )
+    db.commit()
+    return {"status": "success", "deleted_id": custom_rule_id}

@@ -134,7 +134,11 @@ def _cwe(result, scanner):
     return first if first.startswith("CWE-") else f"CWE-{first}"
 
 
-def _built_in_sast_scan(text: str, language_id: str) -> List[Dict[str, Any]]:
+def _built_in_sast_scan(
+    text: str,
+    language_id: str,
+    custom_rules: Optional[List[Any]] = None,
+) -> List[Dict[str, Any]]:
     findings: List[Dict[str, Any]] = []
     lines = text.splitlines()
     for idx, line_text in enumerate(lines, start=1):
@@ -156,6 +160,32 @@ def _built_in_sast_scan(text: str, language_id: str) -> List[Dict[str, Any]]:
                     "description": rule["description"],
                     "code_snippet": stripped[:240],
                 })
+        if custom_rules:
+            for crule in custom_rules:
+                c_lang = (getattr(crule, "language", None) or "all").strip().lower()
+                if c_lang != "all" and c_lang != (language_id or "").lower():
+                    continue
+                c_pattern = getattr(crule, "pattern", "") or ""
+                if not c_pattern:
+                    continue
+                matched = False
+                try:
+                    if re.search(c_pattern, line_text):
+                        matched = True
+                except re.error:
+                    if c_pattern in line_text:
+                        matched = True
+                if matched:
+                    findings.append({
+                        "scanner": "TrainedModel",
+                        "rule_id": getattr(crule, "rule_name", "CUSTOM_RULE"),
+                        "cwe": getattr(crule, "cwe", "CWE-20") or "CWE-20",
+                        "line": idx,
+                        "raw_severity": (getattr(crule, "severity", "HIGH") or "HIGH").upper(),
+                        "confidence": "HIGH",
+                        "description": getattr(crule, "description", None) or f"Matched trained rule {getattr(crule, 'rule_name', 'CUSTOM_RULE')}",
+                        "code_snippet": stripped[:240],
+                    })
     return findings
 
 
@@ -170,7 +200,11 @@ def _find_executable(name: str) -> str | None:
     return None
 
 
-def scan_file(file_path: str, original_filename: str = "") -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
+def scan_file(
+    file_path: str,
+    original_filename: str = "",
+    custom_rules: Optional[List[Any]] = None,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
     """
     Scans a source file using Hybrid SAST (Bandit / Semgrep + Built-in AuraSAST)
     backed by L1/L2 Cache Memory keyed by file content SHA-256.
@@ -260,8 +294,8 @@ def scan_file(file_path: str, original_filename: str = "") -> Tuple[Dict[str, An
         except Exception:
             pass
 
-    # 3. Built-in AuraSAST fast multi-language pattern engine (always runs for high coverage)
-    for finding in _built_in_sast_scan(text, language_id):
+    # 3. Built-in AuraSAST fast multi-language pattern engine + user-trained dynamic rules
+    for finding in _built_in_sast_scan(text, language_id, custom_rules=custom_rules):
         _add_alert(finding)
 
     alerts.sort(key=lambda a: a["line"])

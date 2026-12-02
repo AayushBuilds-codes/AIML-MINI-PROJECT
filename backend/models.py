@@ -192,3 +192,20 @@ class AssistantMessage(Base):
     sources_json = Column(Text, nullable=True)
     feedback = Column(Integer, nullable=True)  # 1 | -1
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# 9. Dynamically Trained Security Detection & Remediation Rules
+class CustomSecurityRule(Base):
+    __tablename__ = "custom_security_rules"
+
+    custom_rule_id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.user_id"), index=True, nullable=True)
+    rule_name = Column(String, nullable=False)
+    cwe = Column(String, default="CWE-Custom", nullable=False)
+    severity = Column(String, default="HIGH", nullable=False)
+    language = Column(String, default="all", nullable=False)
+    pattern = Column(Text, nullable=False)
+    replacement_code = Column(Text, nullable=False)
+    description = Column(Text, nullable=True)
+    hit_count = Column(Integer, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

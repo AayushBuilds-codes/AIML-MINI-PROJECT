@@ -133,22 +133,44 @@ def generate_patch_for_alert(db: Session, alert_id: int, force_refresh: bool = F
     original_code = _read_alert_line(alert)
     language = alert.language or "Unknown"
 
-    prompt = (
-        f"You are an expert secure-code engineer.\n"
-        f"Fix this vulnerability in {language} source code.\n"
-        f"Rule: {alert.rule_id} | CWE: {alert.cwe}\n"
-        f"Vulnerable code line:\n{original_code}\n\n"
-        f"Return ONLY the replacement code line(s) preserving exact indentation and syntax. "
-        f"Do not return markdown code fences or prose."
+    custom_rule = (
+        db.query(models.CustomSecurityRule)
+        .filter(
+            models.CustomSecurityRule.rule_name == alert.rule_id,
+            (models.CustomSecurityRule.user_id == alert.user_id) | (models.CustomSecurityRule.user_id.is_(None)),
+        )
+        .order_by(models.CustomSecurityRule.custom_rule_id.desc())
+        .first()
     )
 
-    fixed_code = generate_text(prompt, strip_fences=True)
-    method = "Google_Gemini_AI"
-    explanation = f"AI remediated {alert.cwe} ({alert.rule_id}) while preserving original {language} syntax."
+    if custom_rule and custom_rule.replacement_code:
+        indent_match = re.match(r"^(\s*)", original_code)
+        indent = indent_match.group(1) if indent_match else ""
+        fixed_lines = [
+            f"{indent}{line}" if line.strip() else ""
+            for line in custom_rule.replacement_code.splitlines()
+        ]
+        fixed_code = "\n".join(fixed_lines)
+        method = "Trained_Custom_Model"
+        explanation = custom_rule.description or f"Applied trained model fix for {custom_rule.rule_name} ({custom_rule.cwe})."
+        custom_rule.hit_count = (custom_rule.hit_count or 0) + 1
+    else:
+        prompt = (
+            f"You are an expert secure-code engineer.\n"
+            f"Fix this vulnerability in {language} source code.\n"
+            f"Rule: {alert.rule_id} | CWE: {alert.cwe}\n"
+            f"Vulnerable code line:\n{original_code}\n\n"
+            f"Return ONLY the replacement code line(s) preserving exact indentation and syntax. "
+            f"Do not return markdown code fences or prose."
+        )
 
-    if not fixed_code or fixed_code.startswith("# AI Generation Error"):
-        fixed_code, explanation = _heuristic_secure_patch(original_code, alert.cwe or "", language)
-        method = "Aura_Security_Engine"
+        fixed_code = generate_text(prompt, strip_fences=True)
+        method = "Google_Gemini_AI"
+        explanation = f"AI remediated {alert.cwe} ({alert.rule_id}) while preserving original {language} syntax."
+
+        if not fixed_code or fixed_code.startswith("# AI Generation Error"):
+            fixed_code, explanation = _heuristic_secure_patch(original_code, alert.cwe or "", language)
+            method = "Aura_Security_Engine"
 
     replacement_diff = "\n".join(f"+ {line}" for line in fixed_code.splitlines())
     diff = f"- {original_code}\n{replacement_diff}"

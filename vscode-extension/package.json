@@ -1,0 +1,102 @@
+{
+  "name": "devsecops-vscode",
+  "displayName": "DevSecOps AI Security & Dynamic Trainer",
+  "description": "Scan code, compare Old vs New security patches with native diff, and dynamically train custom detection & remediation rules from VS Code.",
+  "version": "1.0.0",
+  "publisher": "devsecops-ai",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "devsecops.scanCurrentFile",
+        "title": "DevSecOps: Scan Current File",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "devsecops.fixCurrentFile",
+        "title": "DevSecOps: Generate & Apply Secure Fixes",
+        "icon": "$(wand)"
+      },
+      {
+        "command": "devsecops.compareOldNew",
+        "title": "DevSecOps: Compare Old vs New Code",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "devsecops.trainModel",
+        "title": "DevSecOps: Train Model Dynamically",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "devsecops.configureConnection",
+        "title": "DevSecOps: Configure API & Token"
+      },
+      {
+        "command": "devsecops.openDashboard",
+        "title": "DevSecOps: Open Web Dashboard"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "devsecops.scanCurrentFile",
+          "group": "navigation"
+        },
+        {
+          "command": "devsecops.compareOldNew",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "devsecops.trainModel",
+          "group": "1_modification"
+        },
+        {
+          "command": "devsecops.fixCurrentFile",
+          "group": "1_modification"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "DevSecOps AI",
+      "properties": {
+        "devsecops.apiBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8000",
+          "description": "Base URL of the DevSecOps FastAPI backend."
+        },
+        "devsecops.webBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:3000",
+          "description": "Base URL of the DevSecOps Next.js web dashboard."
+        },
+        "devsecops.authToken": {
+          "type": "string",
+          "default": "",
+          "description": "Bearer token for authenticating with the DevSecOps backend."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

@@ -9,6 +9,7 @@ __pycache__/
 # Node / Next.js
 node_modules/
 frontend/node_modules/
+vscode-extension/node_modules/
 frontend/.next/
 frontend/out/
 frontend/build/
@@ -38,3 +39,4 @@ backend/uploads/*
 .DS_Store
 Thumbs.db
 firebase-debug.log*
+.firebase/
