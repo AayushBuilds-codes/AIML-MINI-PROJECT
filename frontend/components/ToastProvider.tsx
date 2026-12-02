@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ pushToast }}>
       {children}
-      <div className="fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2.5 px-2 sm:px-0">
+      <div className="fixed top-16 right-4 z-50 flex w-full max-w-sm flex-col gap-2.5 px-2 sm:px-0">
         {toasts.map((toast) => {
           const icon =
             toast.kind === "success" ? (

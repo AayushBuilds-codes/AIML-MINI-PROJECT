@@ -265,19 +265,17 @@ export function SignalSiftWorkspace({
   return (
     <div className="space-y-6">
       {usingPreview && (
-        <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-lg border-teal-500/30 bg-[var(--accent)] px-4 py-3">
-          <div className="flex items-center gap-2.5 text-xs text-[var(--accent-foreground)]">
-            <Lock className="h-4 w-4 shrink-0" />
-            <span>
-              Viewing sample workspace preview. Sign in with Firebase to scan real repositories, store compressed artifacts, and persist patch approvals.
-            </span>
+        <div className="surface-panel flex flex-wrap items-center justify-between gap-3 rounded-lg border-teal-500/30 bg-[var(--accent)] px-4 py-2.5">
+          <div className="flex items-center gap-2 text-xs text-[var(--accent-foreground)]">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span>Preview mode. Sign in to scan repositories and save fixes.</span>
           </div>
           <div className="flex items-center gap-2">
             <Link
               href="/login"
               className="aura-btn-primary inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium"
             >
-              Sign in with Firebase
+              Sign in
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <button
@@ -286,7 +284,7 @@ export function SignalSiftWorkspace({
               disabled={launchingSample}
               className="rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
-              {launchingSample ? "Opening..." : "Try Live Sandbox"}
+              {launchingSample ? "Opening..." : "Try Sandbox"}
             </button>
           </div>
         </div>
@@ -295,14 +293,11 @@ export function SignalSiftWorkspace({
       {/* Hero Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--primary)]">
-            SECURITY OPERATIONS
-          </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+          <h1 className="text-2xl font-semibold tracking-tight text-[var(--foreground)]">
             {heroTitle}
           </h1>
           <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            A quieter alert queue, with suggested fixes ready for a human review.
+            Prioritized findings with suggested fixes ready for review.
           </p>
         </div>
 
@@ -315,7 +310,7 @@ export function SignalSiftWorkspace({
               className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-sm font-medium text-[var(--foreground)] shadow-xs transition hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4 text-[var(--primary)]" />
-              {seedingSamples ? "Scanning samples..." : "Load sample repositories"}
+              {seedingSamples ? "Scanning..." : "Load Samples"}
             </button>
           )}
           {isAuthenticated && (
@@ -333,7 +328,7 @@ export function SignalSiftWorkspace({
             onClick={() => onSelectView("review")}
             className="aura-btn-primary inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-sm font-medium"
           >
-            Review patch queue
+            Review patches
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -343,39 +338,41 @@ export function SignalSiftWorkspace({
       <section aria-label="Security summary" className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Prioritized findings</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.prioritized_findings}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-            Across {summary.repositories_count} {usingPreview ? "sample " : ""}repositories
+            {summary.repositories_count} {summary.repositories_count === 1 ? "repository" : "repositories"}
           </p>
         </div>
 
         <div className="surface-panel rounded-lg p-4">
-          <p className="text-xs font-medium text-[var(--muted-foreground)]">Duplicate signals grouped</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
+          <p className="text-xs font-medium text-[var(--muted-foreground)]">Duplicates grouped</p>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.duplicates_grouped}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">One clear finding per issue</p>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">Deduplicated signals</p>
         </div>
 
         <div className="surface-panel rounded-lg p-4">
-          <p className="text-xs font-medium text-[var(--muted-foreground)]">Patch suggestions ready</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
+          <p className="text-xs font-medium text-[var(--muted-foreground)]">Patches ready</p>
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.patches_ready}
           </p>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">Compatible updates identified</p>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">Validated updates</p>
         </div>
 
         <div className="surface-panel rounded-lg p-4">
           <p className="text-xs font-medium text-[var(--muted-foreground)]">Waiting for review</p>
-          <p className="mt-2 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
+          <p className="mt-1.5 text-2xl font-semibold tabular-nums text-[var(--foreground)]">
             {summary.waiting_for_review}
           </p>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">
             {summary.approved_count > 0
-              ? `${summary.approved_count} patches applied`
-              : "No repository changes applied"}
+              ? usingPreview
+                ? `${summary.approved_count} reviewed`
+                : `${summary.approved_count} applied`
+              : "Pending approval"}
           </p>
         </div>
       </section>
@@ -383,36 +380,28 @@ export function SignalSiftWorkspace({
       {/* Signal Reduction Strip (Overview only) */}
       {mode === "overview" && (
         <section aria-label="Alert reduction flow" className="surface-panel rounded-lg p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--foreground)]">Signal reduction</h2>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Grouped findings surface once, not once per scanner.
-              </p>
-            </div>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
-              {usingPreview ? "Sample snapshot" : "Live ML deduplication"}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--foreground)]">Signal reduction</h2>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-2.5">
               <p className="text-xl font-semibold tabular-nums text-[var(--foreground)]">
                 {summary.total_signals}
               </p>
-              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">Signals received</p>
+              <p className="text-xs text-[var(--muted-foreground)]">Signals received</p>
             </div>
-            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-3">
+            <div className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-4 py-2.5">
               <p className="text-xl font-semibold tabular-nums text-[var(--foreground)]">
                 {summary.duplicates_grouped}
               </p>
-              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">Duplicates grouped</p>
+              <p className="text-xs text-[var(--muted-foreground)]">Duplicates grouped</p>
             </div>
-            <div className="rounded-md border border-teal-500/30 bg-[var(--accent)] px-4 py-3">
+            <div className="rounded-md border border-teal-500/30 bg-[var(--accent)] px-4 py-2.5">
               <p className="text-xl font-semibold tabular-nums text-[var(--accent-foreground)]">
                 {summary.prioritized_findings}
               </p>
-              <p className="mt-0.5 text-xs text-[var(--accent-foreground)]">Findings prioritized</p>
+              <p className="text-xs text-[var(--accent-foreground)]">Findings prioritized</p>
             </div>
           </div>
         </section>
@@ -440,7 +429,10 @@ export function SignalSiftWorkspace({
               <div className="relative min-w-[200px] flex-1">
                 <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
+                  id="queue-search"
+                  name="queueSearch"
                   type="text"
+                  aria-label="Search alerts or repositories"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Search alerts or repositories"
@@ -565,14 +557,6 @@ export function SignalSiftWorkspace({
             )}
           </div>
 
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--muted)] px-4 py-2 text-[11px] text-[var(--muted-foreground)]">
-            <span>
-              {usingPreview
-                ? "Showing sample data · sign in to connect real scans"
-                : `Connected to ${summary.repositories_count} scanned repositories`}
-            </span>
-            <span>Duplicate findings are grouped</span>
-          </div>
         </section>
 
         {/* Suggested Patch Detail Panel */}
@@ -674,25 +658,20 @@ export function SignalSiftWorkspace({
 
               <div className="mt-auto space-y-2 border-t border-[var(--border)] pt-3">
                 {usingPreview ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={Boolean(demoReviewedIds[selectedFinding.alert_id])}
-                      onClick={() =>
-                        setDemoReviewedIds((prev) => ({
-                          ...prev,
-                          [selectedFinding.alert_id]: true,
-                        }))
-                      }
-                      className="aura-btn-primary flex w-full items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-medium disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {demoReviewedIds[selectedFinding.alert_id] ? "Reviewed in demo" : "Mark reviewed"}
-                    </button>
-                    <p className="text-center text-[11px] text-[var(--muted-foreground)]">
-                      Review state is temporary in preview. Sign in to apply real patches.
-                    </p>
-                  </>
+                  <button
+                    type="button"
+                    disabled={Boolean(demoReviewedIds[selectedFinding.alert_id])}
+                    onClick={() =>
+                      setDemoReviewedIds((prev) => ({
+                        ...prev,
+                        [selectedFinding.alert_id]: true,
+                      }))
+                    }
+                    className="aura-btn-primary flex w-full items-center justify-center gap-1.5 rounded-md px-4 py-2 text-xs font-medium disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {demoReviewedIds[selectedFinding.alert_id] ? "Reviewed" : "Mark reviewed"}
+                  </button>
                 ) : selectedFinding.patch ? (
                   <div className="flex flex-wrap gap-2">
                     <button

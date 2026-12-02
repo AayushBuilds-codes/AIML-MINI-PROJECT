@@ -14,7 +14,6 @@ import {
   EyeOff,
   AlertCircle,
   ArrowLeft,
-  Flame,
 } from "lucide-react";
 import { api, getStoredToken } from "@/lib/api";
 import {
@@ -234,19 +233,7 @@ export default function LoginPage() {
           </div>
         </Link>
 
-        <div className="flex items-center gap-2">
-          <ThemeToggle compact />
-          <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium ${
-              firebaseReady
-                ? "border-teal-500/30 bg-[var(--accent)] text-[var(--accent-foreground)]"
-                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-            }`}
-          >
-            <Flame className="h-3 w-3" />
-            {firebaseReady ? "Firebase" : "Local"}
-          </span>
-        </div>
+        <ThemeToggle compact />
       </div>
 
       <div className="surface-panel rounded-lg p-6">
@@ -346,13 +333,16 @@ export default function LoginPage() {
               </div>
             ) : (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                <label htmlFor="reset-email" className="mb-1 block text-xs font-medium text-[var(--foreground)]">
                   Account email
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
+                    id="reset-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -376,13 +366,16 @@ export default function LoginPage() {
           <form onSubmit={handleAuthSubmit} className="space-y-3.5">
             {mode === "register" && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                <label htmlFor="login-name" className="mb-1 block text-xs font-medium text-[var(--foreground)]">
                   Full Name
                 </label>
                 <div className="relative">
                   <UserIcon className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
+                    id="login-name"
+                    name="name"
                     type="text"
+                    autoComplete="name"
                     required
                     minLength={2}
                     value={name}
@@ -395,13 +388,16 @@ export default function LoginPage() {
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+              <label htmlFor="login-email" className="mb-1 block text-xs font-medium text-[var(--foreground)]">
                 Email address
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -413,7 +409,9 @@ export default function LoginPage() {
 
             <div>
               <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--foreground)]">Password</label>
+                <label htmlFor="login-password" className="text-xs font-medium text-[var(--foreground)]">
+                  Password
+                </label>
                 {mode === "login" && (
                   <button
                     type="button"
@@ -427,19 +425,22 @@ export default function LoginPage() {
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                 <input
+                  id="login-password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
+                  autoComplete={mode === "register" ? "new-password" : "current-password"}
                   required
                   minLength={mode === "register" ? 8 : 1}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={mode === "register" ? "Min 8 chars, letter + number" : "Enter password"}
-                  className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-9 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
+                  className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-10 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 >
                   {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                 </button>
@@ -474,24 +475,27 @@ export default function LoginPage() {
 
             {mode === "register" && (
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--foreground)]">
+                <label htmlFor="login-confirm-password" className="mb-1 block text-xs font-medium text-[var(--foreground)]">
                   Confirm Password
                 </label>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
                   <input
+                    id="login-confirm-password"
+                    name="confirmPassword"
                     type={showConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
                     required
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-9 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--input)] bg-[var(--card)] py-2 pr-10 pl-9 text-xs text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
                     aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
-                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    className="absolute top-1/2 right-1.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                   >
                     {showConfirmPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                   </button>
@@ -528,10 +532,6 @@ export default function LoginPage() {
           </div>
         )}
       </div>
-
-      <p className="mt-5 text-center font-mono text-[11px] text-[var(--muted-foreground)]">
-        Firebase Authentication · Project devsecops-e5b1a · Verified Backend Sessions
-      </p>
     </main>
   );
 }

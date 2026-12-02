@@ -84,7 +84,9 @@ export function ScanHistoryPanel({
                         Open
                       </button>
                       <button
+                        type="button"
                         onClick={() => onDeleteScan(s.scan_id)}
+                        aria-label={`Delete scan ${s.filename}`}
                         className="rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20"
                       >
                         <Trash2 className="h-3 w-3" />

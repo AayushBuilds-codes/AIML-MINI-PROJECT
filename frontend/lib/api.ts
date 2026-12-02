@@ -149,6 +149,33 @@ export function setStoredToken(token: string | null) {
   }
 }
 
+async function downloadAuthenticatedFile(path: string, fallbackFilename: string): Promise<void> {
+  const token = getStoredToken();
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(`${getApiUrl()}${path}`, {
+    headers,
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1] || fallbackFilename;
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init.headers || {});
@@ -531,26 +558,18 @@ export const api = {
 
   getAuditLogs: (limit = 30) => apiFetch<{ status: string; logs: AuditLogItem[] }>(`/audit/logs?limit=${limit}`),
 
-  downloadUrl: (scanId?: number) => {
-    const token = getStoredToken();
-    const params = new URLSearchParams();
-    if (scanId) params.set("scan_id", String(scanId));
-    if (token) params.set("token", token);
-    return `${getApiUrl()}/files/download?${params.toString()}`;
+  downloadFixedFile: (scanId?: number, filename = "hardened_source.txt") => {
+    const query = scanId ? `?scan_id=${scanId}` : "";
+    return downloadAuthenticatedFile(`/files/download${query}`, filename);
   },
 
-  exportReportUrl: (format: "json" | "sarif" | "markdown", scanId?: number) => {
-    const token = getStoredToken();
+  exportSecurityReport: (format: "json" | "sarif" | "markdown", scanId?: number, filename?: string) => {
     const params = new URLSearchParams({ format });
     if (scanId) params.set("scan_id", String(scanId));
-    if (token) params.set("token", token);
-    return `${getApiUrl()}/files/export?${params.toString()}`;
+    const ext = format === "sarif" ? "sarif.json" : format === "markdown" ? "md" : "json";
+    return downloadAuthenticatedFile(`/files/export?${params.toString()}`, filename || `security-report.${ext}`);
   },
 
-  downloadCloudArtifactUrl: (artifactId: number) => {
-    const token = getStoredToken();
-    const params = new URLSearchParams();
-    if (token) params.set("token", token);
-    return `${getApiUrl()}/cloud/artifacts/${artifactId}/download?${params.toString()}`;
-  },
+  downloadCloudArtifact: (artifactId: number, filename = "artifact.txt") =>
+    downloadAuthenticatedFile(`/cloud/artifacts/${artifactId}/download`, filename),
 };

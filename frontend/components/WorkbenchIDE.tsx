@@ -212,16 +212,18 @@ export function WorkbenchIDE({
               <CloudUpload className="h-3 w-3" />
               Offload
             </button>
-            <a
-              href={api.exportReportUrl("sarif", scan.scan_id)}
-              download={`${scan.filename}.sarif.json`}
+            <button
+              type="button"
+              onClick={() => void api.exportSecurityReport("sarif", scan.scan_id, `${scan.filename}.sarif.json`)}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-300 hover:border-slate-500"
             >
               <Download className="h-3 w-3" />
               SARIF
-            </a>
+            </button>
             <button
+              type="button"
               onClick={onDeleteScan}
+              aria-label="Delete active scan"
               className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-rose-300 hover:bg-rose-500/20"
             >
               <Trash2 className="h-3 w-3" />

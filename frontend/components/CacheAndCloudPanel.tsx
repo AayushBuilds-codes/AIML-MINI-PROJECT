@@ -51,7 +51,9 @@ export function CacheAndCloudPanel({
             </div>
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={onRefresh}
+                aria-label="Refresh cache and cloud telemetry"
                 className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -193,15 +195,18 @@ export function CacheAndCloudPanel({
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
-                      <a
-                        href={api.downloadCloudArtifactUrl(art.artifact_id)}
+                      <button
+                        type="button"
+                        onClick={() => void api.downloadCloudArtifact(art.artifact_id, art.filename)}
                         className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:border-slate-500"
                       >
                         <Download className="h-3 w-3" />
                         Restore
-                      </a>
+                      </button>
                       <button
+                        type="button"
                         onClick={() => onDeleteArtifact(art.artifact_id)}
+                        aria-label={`Delete artifact ${art.filename}`}
                         className="rounded border border-rose-500/30 bg-rose-500/10 p-1 text-rose-300 hover:bg-rose-500/20"
                       >
                         <Trash2 className="h-3 w-3" />

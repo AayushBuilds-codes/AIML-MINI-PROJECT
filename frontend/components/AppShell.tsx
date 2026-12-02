@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Shield,
@@ -77,8 +77,8 @@ const SECTION_LABELS: Record<NavSection, string> = {
   workbench: "Code scanner",
   history: "Scan history",
   vault: "Cache & cloud",
-  console: "Audit & telemetry",
-  settings: "Settings & checks",
+  console: "Audit & checks",
+  settings: "Settings",
 };
 
 export function AppShell({
@@ -104,6 +104,7 @@ export function AppShell({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -116,8 +117,17 @@ export function AppShell({
         setNotifOpen(false);
       }
     };
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mousedown", onPointerDown);
+    };
   }, []);
 
   const primaryNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
@@ -382,57 +392,52 @@ export function AppShell({
             )}
 
             {user && activeScan && (
-              <a
-                href={api.downloadUrl(activeScan.scan_id)}
-                download
+              <button
+                type="button"
+                onClick={() => void api.downloadFixedFile(activeScan.scan_id, `fixed_${activeScan.filename}`)}
                 className="hidden items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--hover-bg)] lg:inline-flex"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Export</span>
-              </a>
+              </button>
             )}
 
-            <span className="hidden rounded-full border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)] xl:inline-flex">
-              {user
-                ? user.auth_provider === "demo"
-                  ? "Sample workspace"
-                  : `${user.auth_provider} · ${user.name}`
-                : "Sample workspace"}
-            </span>
+            <div ref={notifContainerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
+                className="relative rounded-md border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
+              >
+                <Bell className="h-4 w-4" />
+                {auditLogs.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[var(--primary)]" />
+                )}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setNotifOpen((v) => !v)}
-              aria-label="Notifications"
-              className="relative rounded-md border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] hover:text-[var(--foreground)]"
-            >
-              <Bell className="h-4 w-4" />
-              {auditLogs.length > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-[var(--primary)]" />
-              )}
-            </button>
-
-            {notifOpen && (
-              <div className="surface-panel absolute top-11 right-0 z-50 w-72 rounded-lg p-3 shadow-lg">
-                <p className="text-xs font-semibold text-[var(--foreground)]">
-                  Recent workspace activity
-                </p>
-                <div className="mt-2 max-h-56 space-y-2 overflow-y-auto">
-                  {auditLogs.length === 0 ? (
-                    <p className="text-xs text-[var(--muted-foreground)]">No recent events yet.</p>
-                  ) : (
-                    auditLogs.slice(0, 6).map((log) => (
-                      <div key={log.log_id} className="rounded bg-[var(--muted)] p-2 text-[11px]">
-                        <p className="font-mono font-medium text-[var(--foreground)]">{log.action}</p>
-                        {log.details && (
-                          <p className="mt-0.5 text-[var(--muted-foreground)]">{log.details}</p>
-                        )}
-                      </div>
-                    ))
-                  )}
+              {notifOpen && (
+                <div className="surface-panel absolute top-10 right-0 z-50 w-72 rounded-lg p-3 shadow-lg">
+                  <p className="text-xs font-semibold text-[var(--foreground)]">
+                    Recent workspace activity
+                  </p>
+                  <div className="mt-2 max-h-56 space-y-2 overflow-y-auto">
+                    {auditLogs.length === 0 ? (
+                      <p className="text-xs text-[var(--muted-foreground)]">No recent events yet.</p>
+                    ) : (
+                      auditLogs.slice(0, 6).map((log) => (
+                        <div key={log.log_id} className="rounded bg-[var(--muted)] p-2 text-[11px]">
+                          <p className="font-mono font-medium text-[var(--foreground)]">{log.action}</p>
+                          {log.details && (
+                            <p className="mt-0.5 text-[var(--muted-foreground)]">{log.details}</p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
             {user ? (
               <div className="flex items-center gap-1.5">
@@ -466,16 +471,6 @@ export function AppShell({
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">{children}</main>
-
-        <footer className="border-t border-[var(--border)] bg-[var(--card)] px-6 py-3 text-xs text-[var(--muted-foreground)]">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
-            <span>
-              DevSecOps ·{" "}
-              {user ? "Firebase-connected security workspace" : "Sample security workspace"}
-            </span>
-            <span>Patch suggestions stay in preview until reviewed.</span>
-          </div>
-        </footer>
       </div>
 
       {/* Command Palette (Ctrl+K) */}

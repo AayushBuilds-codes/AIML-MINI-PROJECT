@@ -28,23 +28,22 @@ except ModuleNotFoundError:
 
 DEFAULT_WEBSITE_KNOWLEDGE: List[Dict[str, str]] = [
     {
-        "title": "Getting Started with Aura Security Workbench",
+        "title": "Getting Started with DevSecOps Security Workspace",
         "category": "Getting Started",
-        "keywords": "start upload scan editor sample tutorial guide how to use website",
+        "keywords": "start upload scan editor sample tutorial guide how to use website overview",
         "content": (
-            "To scan code on Aura Security Platform: (1) Sign in with Google, email/password, or click 'Launch Sandbox' for instant access. "
-            "(2) In the Workbench, either drag-and-drop/upload a source file (.py, .js, .ts, .java, .go, .php, etc.), switch to the Live Editor to paste or write code directly, or click 'Load Sample' to test pre-built vulnerable apps. "
-            "(3) Review prioritized findings on the right panel, click 'Generate AI Remediation' or 'Fix All', inspect the side-by-side Split Diff, and download the hardened code or SARIF/Markdown/JSON report."
+            "To scan code in DevSecOps: (1) Sign in with Firebase (Google or Email/Password) on /login, or click 'Try Live Sandbox' for instant access. "
+            "(2) Open 'Code scanner' from the sidebar to upload a source file, paste code into the Live Editor, or click 'Load Sample' (or 'Load sample repositories' in Overview). "
+            "(3) Triage grouped findings in Overview, Alert queue, or Patch review, generate & validate AI patches, and approve or export hardened code."
         ),
     },
     {
-        "title": "Google OAuth Sign-In & Account Creation",
+        "title": "Firebase Authentication & Google Sign-In",
         "category": "Authentication",
-        "keywords": "google login oauth sign in create account client id settings",
+        "keywords": "firebase google login oauth sign in create account password reset settings",
         "content": (
-            "Aura supports Email/Password accounts, one-tap Google OAuth 2.0 Sign-In, and an instant Sandbox Workspace. "
-            "To enable Google Sign-In, create a Web OAuth Client ID in Google Cloud Console, add http://127.0.0.1:3000 (and http://localhost:3000) to Authorized JavaScript Origins, "
-            "and paste the Client ID into Settings -> Google OAuth 2.0 Integration (or set GOOGLE_CLIENT_ID in backend/.env). Every account gets isolated scans, cache namespace, and Cloud Vault storage."
+            "DevSecOps uses Firebase Authentication (Email/Password, Google Sign-In popup, and Firebase password reset emails) backed by verified FastAPI sessions, plus a Sample Workspace mode. "
+            "Each signed-in account has isolated scans, cache namespace, and Cloud Vault storage."
         ),
     },
     {
@@ -253,7 +252,25 @@ def _grounded_fallback_reply(
     user: Optional[models.User],
 ) -> str:
     q = query.lower()
-    if any(w in q for w in ("my scan", "my file", "score", "vulnerability", "finding", "line", "cloud", "cache")) and user:
+    if any(
+        w in q
+        for w in (
+            "active scan",
+            "my scan",
+            "my file",
+            "right now",
+            "current scan",
+            "score",
+            "vulnerability",
+            "vulnerabilities",
+            "finding",
+            "findings",
+            "line",
+            "cloud",
+            "cache",
+            "overview",
+        )
+    ) and user:
         top_doc = retrieved[0]["content"] if retrieved else ""
         return f"Here is your live workspace status:\n\n{live_context}\n\n" + (
             f"**Relevant Guidance ({retrieved[0]['title']}):** {top_doc}" if top_doc else ""

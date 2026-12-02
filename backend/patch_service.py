@@ -41,9 +41,35 @@ def _heuristic_secure_patch(original_line: str, cwe: str, language: str) -> Tupl
 
     if "CWE-89" in cwe_upper:
         if "python" in lang:
+            # Preserve the actual SQL statement and variables instead of a hardcoded template
+            m_exec = re.match(
+                r"""^([A-Za-z_][A-Za-z0-9_.]*\.execute)\s*\(\s*f?(['"])(.*?)\2\s*(?:%\s*([A-Za-z0-9_., ()]+)|\.format\(([^)]+)\))\s*\)$""",
+                stripped,
+            )
+            if m_exec:
+                fn, qchar, sql_body, pct_arg, fmt_arg = m_exec.groups()
+                raw_arg = (pct_arg or fmt_arg or "param").strip()
+                clean_sql = re.sub(r"'%s'|%s|\{\}", "?", sql_body)
+                tuple_arg = raw_arg if raw_arg.startswith("(") else f"({raw_arg},)"
+                return f'{indent}{fn}({qchar}{clean_sql}{qchar}, {tuple_arg})', "Converted interpolated SQL into a parameterized query preserving the original statement."
+
+            m_assign = re.match(
+                r"""^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*f?(['"])(.*?)\2\s*(?:%\s*([A-Za-z0-9_., ()]+)|\.format\(([^)]+)\))?$""",
+                stripped,
+            )
+            if m_assign:
+                var_name, qchar, sql_body, pct_arg, fmt_arg = m_assign.groups()
+                clean_sql = re.sub(r"'%s'|%s|\{[^}]+\}", "?", sql_body)
+                args_hint = (pct_arg or fmt_arg or "").strip()
+                if not args_hint:
+                    vars_found = re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", sql_body)
+                    args_hint = ", ".join(vars_found) if vars_found else "param"
+                tuple_arg = args_hint if args_hint.startswith("(") else f"({args_hint},)"
+                return f'{indent}{var_name} = ({qchar}{clean_sql}{qchar}, {tuple_arg})', "Converted interpolated SQL assignment into a parameterized query tuple."
+
             if "cursor.execute" in stripped or "cur.execute" in stripped:
                 return f'{indent}# Parameterized query prevents SQL injection\n{indent}cursor.execute("SELECT * FROM users WHERE username = ?", (username,))', "Converted dynamic SQL string into a parameterized prepared query."
-            return f'{indent}query = "SELECT * FROM users WHERE username = ?"  # Pass (username,) as bind parameter to execute()', "Replaced interpolated SQL string with a parameterized query placeholder."
+            return f'{indent}query = ("SELECT * FROM users WHERE username = ?", (username,))', "Replaced interpolated SQL string with a parameterized query tuple."
         return f'{indent}const query = "SELECT * FROM users WHERE username = ? AND password = ?"; // Bind [username, hashedPassword] via parameterized query', "Replaced interpolated SQL template with parameterized query placeholders."
 
     if "CWE-94" in cwe_upper:

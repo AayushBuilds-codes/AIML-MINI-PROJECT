@@ -35,7 +35,7 @@ SAST_PATTERNS: List[Dict[str, Any]] = [
         "confidence": "HIGH",
         "languages": None,
         "regex": re.compile(
-            r"""(?i)(SELECT|INSERT|UPDATE|DELETE|WITH)\b.*(\$\{[^}]+\}|\{[^}]+\}|%\s*s|'\s*\+\s*|\+\s*['"])"""
+            r"""(?i)(?:f['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*\{[^}]+\}|`[^`]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^`]*\$\{[^}]+\}|['"][^'"]*\b(SELECT|INSERT|UPDATE|DELETE|WITH)\b[^'"]*['"]\s*(?:%\s*[A-Za-z_(]|(?:\+\s*[A-Za-z_])|\.format\s*\(|\.replace\s*\())"""
         ),
         "description": "Potential SQL injection via dynamic string interpolation or concatenation. Use parameterized queries instead.",
     },

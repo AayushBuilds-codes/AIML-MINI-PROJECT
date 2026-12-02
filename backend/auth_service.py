@@ -38,7 +38,7 @@ JWT_ALGORITHM = "HS256"
 SESSION_COOKIE_NAME = "aura_session"
 TOKEN_EXPIRE_HOURS = 72
 IS_HTTPS = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
-FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip() or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID", "").strip() or "devsecops-e5b1a"
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip() or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID", "").strip() or "miniproject22-27521"
 _RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 

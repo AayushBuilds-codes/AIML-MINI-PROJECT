@@ -275,7 +275,12 @@ export function AssistantCopilot() {
               placeholder="Ask about scans, patches, OAuth, cache, or cloud..."
               className="flex-1 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-teal-400/60 focus:outline-none"
             />
-            <button type="submit" disabled={sending || !input.trim()} className="aura-btn-primary rounded-lg p-2 text-white disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={sending || !input.trim()}
+              aria-label="Send message"
+              className="aura-btn-primary rounded-lg p-2 text-white disabled:opacity-50"
+            >
               <Send className="h-4 w-4" />
             </button>
           </form>
@@ -353,6 +358,7 @@ export function AssistantCopilot() {
                     {k.source !== "seeded" && (
                       <button
                         onClick={() => api.assistantDeleteKnowledge(k.entry_id).then(() => syncData()).catch(() => {})}
+                        aria-label={`Delete knowledge entry ${k.title}`}
                         className="text-slate-500 hover:text-rose-400"
                       >
                         <Trash2 className="h-3 w-3" />
