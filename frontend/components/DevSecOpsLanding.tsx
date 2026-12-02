@@ -15,8 +15,12 @@ import {
   Zap,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeProvider";
+import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
+import { VsCodeIcon } from "@/components/VsCodeIcon";
 
-type SentinelLandingProps = {
+type DevSecOpsLandingProps = {
+  isAuthenticated?: boolean;
+  onOpenWorkspace?: () => void;
   onLaunchSandbox: () => Promise<void>;
   launching: boolean;
 };
@@ -103,7 +107,12 @@ const FEATURES = [
   },
 ];
 
-export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLandingProps) {
+export function DevSecOpsLanding({
+  isAuthenticated = false,
+  onOpenWorkspace,
+  onLaunchSandbox,
+  launching,
+}: DevSecOpsLandingProps) {
   const [sampleId, setSampleId] = useState("python");
   const [previewMode, setPreviewMode] = useState<"findings" | "patch">("patch");
   const activeSample = INTERACTIVE_SAMPLES.find((s) => s.id === sampleId) || INTERACTIVE_SAMPLES[0];
@@ -115,25 +124,20 @@ export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLanding
         style={{ background: "var(--header-bg)" }}
         className="sticky top-0 z-30 border-b border-[var(--border)] backdrop-blur-md"
       >
-        <div className="mx-auto flex h-[68px] max-w-6xl items-center justify-between px-4 sm:px-6">
+        <div className="mx-auto flex h-[64px] max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#2f45b2] text-sm font-bold text-white shadow-xs">
-              D
-            </div>
+            <DevSecOpsLogo className="h-8 w-8" />
             <span className="text-base font-semibold tracking-tight text-[var(--foreground)]">
               DevSecOps
             </span>
           </Link>
 
           <nav className="hidden items-center gap-6 text-sm font-medium text-[var(--muted-foreground)] md:flex">
+            <a href="#live-preview" className="transition hover:text-[var(--foreground)]">
+              Preview
+            </a>
             <a href="#features" className="transition hover:text-[var(--foreground)]">
               Features
-            </a>
-            <a href="#live-preview" className="transition hover:text-[var(--foreground)]">
-              Live Preview
-            </a>
-            <a href="#workflow" className="transition hover:text-[var(--foreground)]">
-              How it works
             </a>
             <button
               type="button"
@@ -141,68 +145,86 @@ export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLanding
               className="inline-flex items-center gap-1.5 text-[var(--primary)] transition hover:opacity-80"
             >
               <Bot className="h-3.5 w-3.5" />
-              AI Guide
+              Guide
             </button>
           </nav>
 
           <div className="flex items-center gap-2.5">
             <ThemeToggle compact />
-            <Link
-              href="/login"
-              className="rounded-md px-3 py-1.5 text-sm font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/login"
-              className="rounded-md bg-[#2f45b2] px-3.5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-[#263a99]"
-            >
-              Get started
-            </Link>
+            {isAuthenticated && onOpenWorkspace ? (
+              <button
+                type="button"
+                onClick={onOpenWorkspace}
+                className="aura-btn-primary rounded-md px-3.5 py-2 text-sm font-medium"
+              >
+                Open Workspace
+              </button>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="rounded-md px-3 py-1.5 text-sm font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
+                >
+                  Sign in
+                </Link>
+                <Link
+                  href="/login"
+                  className="aura-btn-primary rounded-md px-3.5 py-2 text-sm font-medium"
+                >
+                  Get started
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Dark Navy Hero */}
-      <section className="relative overflow-hidden bg-[#0a1124] text-slate-100">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 h-[380px] w-[960px] -translate-x-1/2 rounded-full opacity-35 blur-[120px]"
-          style={{
-            background:
-              "radial-gradient(ellipse at 40% 50%, rgba(47,69,178,0.65) 0%, rgba(20,184,166,0.35) 55%, rgba(10,17,36,0) 100%)",
-          }}
-        />
-        <div className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-22">
-          <div className="max-w-3xl">
-            <p className="text-xs font-medium uppercase tracking-[0.08em] text-slate-300/75">
-              DEVSECOPS PLATFORM · FREE TO USE
-            </p>
-            <h1 className="mt-4 text-4xl font-semibold leading-[1.2] tracking-[-0.025em] text-white sm:text-5xl">
-              Fewer alerts. Faster fixes. Proven compliance.
+      {/* Clean Editorial Hero */}
+      <section className="border-b border-[var(--border)] bg-[#171c26] text-stone-100">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:py-20">
+          <div className="max-w-2xl">
+            <h1 className="text-3xl font-semibold leading-[1.2] tracking-[-0.025em] text-white sm:text-5xl">
+              Fewer alerts. Faster fixes.
             </h1>
-            <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300">
-              DevSecOps filters security scanner noise down to the issues that matter, then patches
-              them automatically with syntax-validated fixes—completely free for developers and teams.
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-stone-300">
+              Scan code, deduplicate scanner noise, compare patches side-by-side, and jump into VS Code. Free to use.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-3 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100"
-              >
-                Get started free
-                <ArrowRight className="h-4 w-4" />
-              </Link>
+            <div className="mt-7 flex flex-wrap items-center gap-3">
+              {isAuthenticated && onOpenWorkspace ? (
+                <button
+                  type="button"
+                  onClick={onOpenWorkspace}
+                  className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-semibold text-stone-900 shadow-sm transition hover:bg-stone-100"
+                >
+                  Open Workspace
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 text-sm font-semibold text-stone-900 shadow-sm transition hover:bg-stone-100"
+                >
+                  Get started free
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={onLaunchSandbox}
                 disabled={launching}
-                className="inline-flex items-center gap-2 rounded-md border border-slate-300/30 bg-white/5 px-5 py-3 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md border border-stone-500/50 bg-white/5 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
               >
-                <Sparkles className="h-4 w-4 text-teal-300" />
-                {launching ? "Opening Workspace..." : "Try Live Sandbox"}
+                <Sparkles className="h-4 w-4 text-blue-300" />
+                {launching ? "Opening..." : "Try Demo"}
               </button>
+              <a
+                href="vscode://devsecops-ai.devsecops-vscode/open"
+                className="inline-flex items-center gap-2 rounded-md border border-stone-500/40 bg-transparent px-4 py-2.5 text-sm font-medium text-stone-200 transition hover:bg-white/10"
+              >
+                <VsCodeIcon className="h-4 w-4" />
+                VS Code
+              </a>
             </div>
           </div>
 
@@ -411,10 +433,10 @@ export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLanding
           <div className="flex flex-wrap items-center gap-3">
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 rounded-md bg-[#2f45b2] px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-[#263a99]"
+              className="aura-btn-primary inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium"
             >
               <Lock className="h-4 w-4" />
-              Sign in / Create account
+              Sign in
             </Link>
             <button
               type="button"
@@ -422,16 +444,16 @@ export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLanding
               disabled={launching}
               className="rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-sm font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)] disabled:opacity-50"
             >
-              {launching ? "Opening..." : "Try Live Sandbox"}
+              {launching ? "Opening..." : "Try Demo"}
             </button>
           </div>
         </div>
       </section>
 
-      <footer className="mt-auto border-t border-[var(--border)] bg-[var(--card)] py-6 text-xs text-[var(--muted-foreground)]">
+      <footer className="mt-auto border-t border-[var(--border)] bg-[var(--card)] py-5 text-xs text-[var(--muted-foreground)]">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
-          <span>© 2026 DevSecOps · Free to use</span>
-          <span>Firebase Auth · Per-Account Cloud Vault</span>
+          <span>© 2026 DevSecOps</span>
+          <span>Free to use · VS Code Ready</span>
         </div>
       </footer>
     </div>

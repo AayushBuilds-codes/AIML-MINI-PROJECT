@@ -2,17 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Shield } from "lucide-react";
-import { api, clientCache, getStoredToken } from "@/lib/api";
+import { api, getStoredToken } from "@/lib/api";
 import type {
   UserProfile,
   QueueItem,
   PatchResult,
   ScanSummary,
   FileComparison,
-  CacheStats,
   CloudStats,
-  CloudArtifactItem,
   AuditLogItem,
   SampleFile,
   WorkspaceOverviewResponse,
@@ -22,11 +19,10 @@ import { AppShell, type NavSection } from "@/components/AppShell";
 import { DevSecOpsLanding } from "@/components/DevSecOpsLanding";
 import { SignalSiftWorkspace } from "@/components/SignalSiftWorkspace";
 import { WorkbenchIDE } from "@/components/WorkbenchIDE";
-import { ModelTrainerPanel } from "@/components/ModelTrainerPanel";
-import { CacheAndCloudPanel } from "@/components/CacheAndCloudPanel";
 import { ScanHistoryPanel } from "@/components/ScanHistoryPanel";
 import { AuditConsole } from "@/components/AuditConsole";
 import { SettingsView } from "@/components/SettingsView";
+import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -34,6 +30,7 @@ export default function DashboardPage() {
 
   const [user, setUser] = useState<UserProfile | null>(null);
   const [booting, setBooting] = useState(true);
+  const [showWorkspace, setShowWorkspace] = useState(false);
   const [launchingSandbox, setLaunchingSandbox] = useState(false);
   const [seedingSamples, setSeedingSamples] = useState(false);
   const [activeSection, setActiveSection] = useState<NavSection>("overview");
@@ -46,9 +43,7 @@ export default function DashboardPage() {
 
   const [samples, setSamples] = useState<SampleFile[]>([]);
   const [scans, setScans] = useState<ScanSummary[]>([]);
-  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const [cloudStats, setCloudStats] = useState<CloudStats | null>(null);
-  const [artifacts, setArtifacts] = useState<CloudArtifactItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   const [scanning, setScanning] = useState(false);
@@ -58,17 +53,12 @@ export default function DashboardPage() {
 
   const refreshTelemetry = useCallback(async () => {
     try {
-      const [overviewRes, cacheRes, cloudRes, scansRes, logsRes] = await Promise.all([
+      const [overviewRes, scansRes, logsRes] = await Promise.all([
         api.getWorkspaceOverview(),
-        api.getCacheStats(),
-        api.getCloudArtifacts(),
         api.listScans(),
         api.getAuditLogs(40),
       ]);
       setOverview(overviewRes);
-      setCacheStats(cacheRes.cache);
-      setCloudStats(cloudRes.stats);
-      setArtifacts(cloudRes.artifacts);
       setScans(scansRes.scans);
       setAuditLogs(logsRes.logs);
     } catch {
@@ -119,6 +109,9 @@ export default function DashboardPage() {
     let active = true;
     Promise.resolve(getStoredToken()).then((token) => {
       if (!active) return;
+      if (typeof window !== "undefined" && window.location.search.includes("workspace=1")) {
+        setShowWorkspace(true);
+      }
       if (!token) {
         setBooting(false);
         return;
@@ -142,7 +135,8 @@ export default function DashboardPage() {
       const res = await api.loginDemo();
       setUser(res.user);
       await initAuthenticatedSession();
-      pushToast("Sample workspace ready", "Connected to live DevSecOps backend.", "success");
+      setShowWorkspace(true);
+      pushToast("Sample workspace ready", "Connected to DevSecOps backend.", "success");
     } catch (err) {
       pushToast("Backend unreachable", err instanceof Error ? err.message : "Error", "error");
     } finally {
@@ -306,29 +300,9 @@ export default function DashboardPage() {
       await api.activateScan(scanId);
       await loadWorkspaceData(scanId);
       setActiveSection("workbench");
-      pushToast("Scan loaded", "Restored from Cache / Cloud Vault.", "success");
+      pushToast("Scan loaded", "Ready in scanner.", "success");
     } catch (err) {
       pushToast("Load failed", err instanceof Error ? err.message : "Error", "error");
-    }
-  };
-
-  const handleClearCache = async () => {
-    try {
-      const res = await api.clearCache();
-      setCacheStats(res.cache);
-      pushToast("Cache cleared", `Cleared ${res.removed_entries} backend keys.`, "info");
-    } catch (err) {
-      pushToast("Clear failed", err instanceof Error ? err.message : "Error", "error");
-    }
-  };
-
-  const handleDeleteArtifact = async (artifactId: number) => {
-    try {
-      await api.deleteCloudArtifact(artifactId);
-      await refreshTelemetry();
-      pushToast("Artifact deleted", "Removed from account Cloud Vault.", "info");
-    } catch (err) {
-      pushToast("Delete failed", err instanceof Error ? err.message : "Error", "error");
     }
   };
 
@@ -344,31 +318,37 @@ export default function DashboardPage() {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[var(--background)]">
         <div className="flex items-center gap-2.5 font-mono text-xs text-[var(--muted-foreground)]">
-          <Shield className="h-4 w-4 animate-pulse text-[var(--primary)]" />
-          Initializing DevSecOps Workspace...
+          <DevSecOpsLogo className="h-5 w-5 animate-pulse" />
+          Loading...
         </div>
       </main>
     );
   }
 
-  if (!user) {
-    return <DevSecOpsLanding onLaunchSandbox={handleLaunchSandbox} launching={launchingSandbox} />;
+  if (!showWorkspace || !user) {
+    return (
+      <DevSecOpsLanding
+        isAuthenticated={Boolean(user)}
+        onOpenWorkspace={() => setShowWorkspace(true)}
+        onLaunchSandbox={handleLaunchSandbox}
+        launching={launchingSandbox}
+      />
+    );
   }
 
   const fixedCount = queue.filter((q) => patchesByAlert[q.alert_id]?.status === "Approved_By_Human").length;
   const commands = [
-    { id: "nav-ov", label: "Go to Security Overview", hint: "Workspace", run: () => setActiveSection("overview") },
-    { id: "nav-q", label: "Go to Alert Queue", hint: "Workspace", run: () => setActiveSection("queue") },
-    { id: "nav-rev", label: "Go to Patch Review", hint: "Workspace", run: () => setActiveSection("review") },
-    { id: "nav-wb", label: "Go to Code Scanner", hint: "Tool", run: () => setActiveSection("workbench") },
-    { id: "nav-hist", label: "Go to Scan History", hint: "Tool", run: () => setActiveSection("history") },
-    { id: "nav-vault", label: "Go to Cache & Cloud Vault", hint: "Tool", run: () => setActiveSection("vault") },
-    { id: "nav-audit", label: "Go to Audit & Telemetry", hint: "Tool", run: () => setActiveSection("console") },
-    { id: "nav-set", label: "Go to Settings & Checks", hint: "Config", run: () => setActiveSection("settings") },
+    { id: "nav-ov", label: "Overview", hint: "Workspace", run: () => setActiveSection("overview") },
+    { id: "nav-q", label: "Alerts", hint: "Workspace", run: () => setActiveSection("queue") },
+    { id: "nav-rev", label: "Patches", hint: "Workspace", run: () => setActiveSection("review") },
+    { id: "nav-wb", label: "Scanner", hint: "Tool", run: () => setActiveSection("workbench") },
+    { id: "nav-hist", label: "History", hint: "Tool", run: () => setActiveSection("history") },
+    { id: "nav-audit", label: "Audit", hint: "Tool", run: () => setActiveSection("console") },
+    { id: "nav-set", label: "Settings", hint: "Config", run: () => setActiveSection("settings") },
     {
       id: "open-ai",
-      label: "Open AI Guide & Dynamic Trainer",
-      hint: "LLM",
+      label: "AI Guide",
+      hint: "Help",
       run: () => window.dispatchEvent(new CustomEvent("aura:open-assistant")),
     },
     ...samples.map((s) => ({
@@ -382,11 +362,9 @@ export default function DashboardPage() {
     })),
     ...(activeScan
       ? [
-          { id: "fix-all", label: "Fix All Vulnerabilities", hint: "AI Patch", run: () => void handleFixAll() },
-          { id: "offload", label: "Offload Scan to Cloud Vault", hint: "Cloud", run: () => void handleOffloadScan() },
+          { id: "fix-all", label: "Fix All", hint: "Patch", run: () => void handleFixAll() },
         ]
       : []),
-    ...(user ? [{ id: "purge-cache", label: "Purge Hybrid Cache Memory", hint: "Cache", run: () => void handleClearCache() }] : []),
   ];
 
   const isSignalView = activeSection === "overview" || activeSection === "queue" || activeSection === "review";
@@ -414,6 +392,7 @@ export default function DashboardPage() {
       onFixAll={handleFixAll}
       fixingAll={fixingAll}
       onLogout={user ? handleLogout : undefined}
+      onGoHome={() => setShowWorkspace(false)}
       commands={commands}
     >
       {isSignalView && (
@@ -457,28 +436,12 @@ export default function DashboardPage() {
             />
           )}
 
-          {activeSection === "trainer" && <ModelTrainerPanel />}
-
           {activeSection === "history" && (
             <ScanHistoryPanel
               scans={scans}
               activeScanId={activeScan?.scan_id}
               onSelectScan={handleSelectScan}
               onDeleteScan={handleDeleteScan}
-            />
-          )}
-
-          {activeSection === "vault" && (
-            <CacheAndCloudPanel
-              cacheStats={cacheStats}
-              cloudStats={cloudStats}
-              artifacts={artifacts}
-              activeScanId={activeScan?.scan_id}
-              clientCacheStats={clientCache.getStats()}
-              onClearCache={handleClearCache}
-              onOffloadActive={handleOffloadScan}
-              onDeleteArtifact={handleDeleteArtifact}
-              onRefresh={refreshTelemetry}
             />
           )}
 

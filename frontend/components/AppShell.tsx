@@ -3,13 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Shield,
   LayoutDashboard,
   ListFilter,
   GitPullRequestDraft,
   TerminalSquare,
   History,
-  Database,
   Activity,
   Bell,
   LogOut,
@@ -20,7 +18,6 @@ import {
   Wand2,
   Download,
   LogIn,
-  BrainCircuit,
 } from "lucide-react";
 import type {
   UserProfile,
@@ -31,15 +28,14 @@ import type {
 } from "@/lib/types";
 import { api } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeProvider";
+import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
 
 export type NavSection =
   | "overview"
   | "queue"
   | "review"
   | "workbench"
-  | "trainer"
   | "history"
-  | "vault"
   | "console"
   | "settings";
 
@@ -66,19 +62,18 @@ type AppShellProps = {
   onFixAll?: () => void;
   fixingAll?: boolean;
   onLogout?: () => void;
+  onGoHome?: () => void;
   commands: CommandAction[];
   children: React.ReactNode;
 };
 
 const SECTION_LABELS: Record<NavSection, string> = {
   overview: "Overview",
-  queue: "Alert queue",
-  review: "Patch review",
-  workbench: "Code scanner",
-  trainer: "Model trainer",
-  history: "Scan history",
-  vault: "Cloud vault",
-  console: "Audit & checks",
+  queue: "Alerts",
+  review: "Patches",
+  workbench: "Scanner",
+  history: "History",
+  console: "Audit",
   settings: "Settings",
 };
 
@@ -97,6 +92,7 @@ export function AppShell({
   onFixAll,
   fixingAll = false,
   onLogout,
+  onGoHome,
   commands,
   children,
 }: AppShellProps) {
@@ -132,10 +128,10 @@ export function AppShell({
 
   const primaryNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
     { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
-    { id: "queue", label: "Alert queue", icon: <ListFilter className="h-4 w-4" /> },
+    { id: "queue", label: "Alerts", icon: <ListFilter className="h-4 w-4" /> },
     {
       id: "review",
-      label: "Patch review",
+      label: "Patches",
       icon: <GitPullRequestDraft className="h-4 w-4" />,
       badge: waitingForReview > 0 ? String(waitingForReview) : undefined,
     },
@@ -144,27 +140,17 @@ export function AppShell({
   const toolsNav: { id: NavSection; label: string; icon: React.ReactNode; badge?: string }[] = [
     {
       id: "workbench",
-      label: "Code scanner",
+      label: "Scanner",
       icon: <TerminalSquare className="h-4 w-4" />,
       badge: alertsCount > 0 ? `${fixedCount}/${alertsCount}` : undefined,
     },
     {
-      id: "trainer",
-      label: "Model trainer",
-      icon: <BrainCircuit className="h-4 w-4" />,
-    },
-    {
       id: "history",
-      label: "Scan history",
+      label: "History",
       icon: <History className="h-4 w-4" />,
       badge: scansCount > 0 ? String(scansCount) : undefined,
     },
-    {
-      id: "vault",
-      label: "Cloud vault",
-      icon: <Database className="h-4 w-4" />,
-    },
-    { id: "console", label: "Audit & checks", icon: <Activity className="h-4 w-4" /> },
+    { id: "console", label: "Audit", icon: <Activity className="h-4 w-4" /> },
   ];
 
   const initials = user
@@ -199,17 +185,17 @@ export function AppShell({
         }`}
       >
         <div className="flex h-14 items-center justify-between border-b border-[var(--sidebar-border)] px-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--card)] shadow-xs">
-              <Shield className="h-3.5 w-3.5 text-[var(--primary)]" />
-            </div>
-            <div className="leading-tight">
-              <p className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
-                DevSecOps
-              </p>
-              <p className="text-[11px] text-[var(--muted-foreground)]">Security workspace</p>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="flex items-center gap-2.5 text-left transition hover:opacity-85"
+            title="Back to Home"
+          >
+            <DevSecOpsLogo className="h-7 w-7" />
+            <span className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
+              DevSecOps
+            </span>
+          </button>
           <button
             onClick={() => setSidebarOpen(false)}
             className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--hover-bg)] md:hidden"

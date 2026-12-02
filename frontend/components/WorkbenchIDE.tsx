@@ -10,15 +10,14 @@ import {
   RefreshCw,
   Pencil,
   Copy,
-  CloudUpload,
   Trash2,
   Search,
   FileCode2,
   Download,
   ChevronDown,
-  Code2,
   ExternalLink,
 } from "lucide-react";
+import { VsCodeIcon } from "@/components/VsCodeIcon";
 import type {
   QueueItem,
   PatchResult,
@@ -65,7 +64,6 @@ export function WorkbenchIDE({
   onFixAll,
   onDecision,
   onCustomPatch,
-  onOffloadScan,
   onDeleteScan,
 }: WorkbenchIDEProps) {
   const [codeTab, setCodeTab] = useState<"source" | "diff" | "editor">("source");
@@ -204,16 +202,8 @@ export function WorkbenchIDE({
               {scan.line_count} LOC · {scan.scanner_used}
             </span>
             {scan.cache_hit && (
-              <span className="rounded bg-teal-500/15 px-2 py-1 text-teal-300">CACHE HIT</span>
+              <span className="rounded bg-blue-500/15 px-2 py-1 text-blue-300">CACHE HIT</span>
             )}
-            <button
-              onClick={onOffloadScan}
-              title="Compress cold blobs to Cloud Vault"
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-300 hover:border-sky-400/40 hover:text-sky-200"
-            >
-              <CloudUpload className="h-3 w-3" />
-              Offload
-            </button>
             <button
               type="button"
               onClick={() => void api.exportSecurityReport("sarif", scan.scan_id, `${scan.filename}.sarif.json`)}
@@ -277,11 +267,11 @@ export function WorkbenchIDE({
               )}
               <a
                 href={api.getOpenInVsCodeUrl(scan?.scan_id, scan?.filename)}
-                className="inline-flex items-center gap-1 rounded border border-teal-500/35 bg-teal-500/10 px-2 py-1 font-mono text-[11px] text-teal-300 transition hover:bg-teal-500/20"
+                className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-200 transition hover:border-blue-500/50 hover:bg-slate-800"
               >
-                <Code2 className="h-3 w-3" />
+                <VsCodeIcon className="h-3.5 w-3.5" />
                 VS Code
-                <ExternalLink className="h-2.5 w-2.5" />
+                <ExternalLink className="h-2.5 w-2.5 text-slate-400" />
               </a>
             </div>
           </div>

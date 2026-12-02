@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Shield,
   Lock,
   Mail,
   User as UserIcon,
@@ -15,6 +14,7 @@ import {
   AlertCircle,
   ArrowLeft,
 } from "lucide-react";
+import { DevSecOpsLogo } from "@/components/DevSecOpsLogo";
 import { api, getStoredToken } from "@/lib/api";
 import {
   formatFirebaseAuthError,
@@ -50,7 +50,7 @@ export default function LoginPage() {
     if (getStoredToken()) {
       api
         .me()
-        .then(() => router.replace("/"))
+        .then(() => router.replace("/?workspace=1"))
         .catch(() => {});
     }
     api
@@ -83,7 +83,7 @@ export default function LoginPage() {
         data.user.email,
         "success"
       );
-      router.replace("/");
+      router.replace("/?workspace=1");
     } catch (err) {
       const msg =
         err instanceof Error && "code" in err
@@ -124,7 +124,7 @@ export default function LoginPage() {
           );
           const res = await api.loginFirebase(fb.idToken, name.trim());
           pushToast("Account created", res.user.email, "success");
-          router.replace("/");
+          router.replace("/?workspace=1");
         } else {
           try {
             const fb = await signInWithFirebaseEmail(
@@ -134,12 +134,12 @@ export default function LoginPage() {
             );
             const res = await api.loginFirebase(fb.idToken);
             pushToast("Signed in", res.user.email, "success");
-            router.replace("/");
+            router.replace("/?workspace=1");
           } catch (fbErr) {
             try {
               const res = await api.login(email, password);
               pushToast("Signed in", res.user.email, "success");
-              router.replace("/");
+              router.replace("/?workspace=1");
             } catch {
               throw fbErr;
             }
@@ -149,11 +149,11 @@ export default function LoginPage() {
         if (mode === "register") {
           const res = await api.register(name, email, password);
           pushToast("Account created", res.user.email, "success");
-          router.replace("/");
+          router.replace("/?workspace=1");
         } else {
           const res = await api.login(email, password);
           pushToast("Signed in", res.user.email, "success");
-          router.replace("/");
+          router.replace("/?workspace=1");
         }
       }
     } catch (err) {
@@ -199,7 +199,7 @@ export default function LoginPage() {
     try {
       const res = await api.loginDemo();
       pushToast("Sample workspace ready", res.user.email, "success");
-      router.replace("/");
+      router.replace("/?workspace=1");
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Backend unreachable.");
     } finally {
@@ -220,17 +220,10 @@ export default function LoginPage() {
       {/* Header */}
       <div className="mb-6 flex items-center justify-between gap-2">
         <Link href="/" className="group flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--card)] shadow-xs">
-            <Shield className="h-4.5 w-4.5 text-[var(--primary)]" />
-          </div>
-          <div>
-            <h1 className="text-sm font-semibold tracking-tight text-[var(--foreground)] transition group-hover:text-[var(--primary)]">
-              DevSecOps
-            </h1>
-            <p className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              Security workspace
-            </p>
-          </div>
+          <DevSecOpsLogo className="h-8 w-8" />
+          <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)] transition group-hover:text-[var(--primary)]">
+            DevSecOps
+          </h1>
         </Link>
 
         <ThemeToggle compact />

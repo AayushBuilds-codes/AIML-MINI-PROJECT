@@ -14,11 +14,11 @@ import {
   ShieldAlert,
   Lock,
   GitCompareArrows,
-  Code2,
   ExternalLink,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { VsCodeIcon } from "@/components/VsCodeIcon";
 import type { WorkspaceFinding, WorkspaceOverviewResponse } from "@/lib/types";
 
 type SignalSiftWorkspaceProps = {
@@ -736,16 +736,16 @@ export function SignalSiftWorkspace({
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
                   >
                     <GitCompareArrows className="h-3.5 w-3.5 text-[var(--primary)]" />
-                    Compare Old vs New
+                    Compare
                   </button>
                   {isAuthenticated && !usingPreview && (
                     <a
                       href={api.getOpenInVsCodeUrl(selectedFinding.scan_id, selectedFinding.file_path)}
                       className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
                     >
-                      <Code2 className="h-3.5 w-3.5 text-[var(--primary)]" />
+                      <VsCodeIcon className="h-3.5 w-3.5" />
                       VS Code
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-3 w-3 text-[var(--muted-foreground)]" />
                     </a>
                   )}
                 </div>
