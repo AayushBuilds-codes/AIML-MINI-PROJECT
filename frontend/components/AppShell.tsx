@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import type {
   UserProfile,
-  CacheStats,
   CloudStats,
   ScanSummary,
   WorkspaceRepository,
@@ -62,7 +61,6 @@ type AppShellProps = {
   alertsCount: number;
   fixedCount: number;
   scansCount: number;
-  cacheStats: CacheStats | null;
   cloudStats: CloudStats | null;
   auditLogs?: AuditLogItem[];
   onFixAll?: () => void;
@@ -95,7 +93,6 @@ export function AppShell({
   alertsCount,
   fixedCount,
   scansCount,
-  cacheStats,
   auditLogs = [],
   onFixAll,
   fixingAll = false,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
@@ -222,18 +223,22 @@ def init_and_hydrate(session_factory) -> Dict[str, Any]:
     db: Session = session_factory()
     loaded_collections = 0
     try:
-        for model_cls in ORDERED_MODELS:
-            # Skip if already populated
-            if db.query(model_cls).first() is not None:
-                continue
-            col_name = f"devsecops_{model_cls.__tablename__}"
-            docs = list(client.collection(col_name).stream())
-            if docs:
-                for doc in docs:
-                    data = doc.to_dict() or {}
-                    db.merge(_deserialize_row(model_cls, data))
-                db.commit()
-            loaded_collections += 1
+        missing_models = [m for m in ORDERED_MODELS if db.query(m).first() is None]
+        if missing_models:
+            def _fetch(model_cls: Type[Any]):
+                col_name = f"devsecops_{model_cls.__tablename__}"
+                return model_cls, [doc.to_dict() or {} for doc in client.collection(col_name).stream()]
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                fetched = dict(pool.map(_fetch, missing_models))
+
+            for model_cls in missing_models:
+                rows = fetched.get(model_cls, [])
+                if rows:
+                    for data in rows:
+                        db.merge(_deserialize_row(model_cls, data))
+                    db.commit()
+                loaded_collections += 1
         _firebase_status["synced_collections"] = loaded_collections
     except Exception as exc:
         db.rollback()

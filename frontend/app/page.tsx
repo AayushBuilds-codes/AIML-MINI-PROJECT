@@ -409,7 +409,6 @@ export default function DashboardPage() {
       alertsCount={queue.length}
       fixedCount={fixedCount}
       scansCount={scans.length}
-      cacheStats={cacheStats}
       cloudStats={cloudStats}
       auditLogs={auditLogs}
       onFixAll={handleFixAll}
