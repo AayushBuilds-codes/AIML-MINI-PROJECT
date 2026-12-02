@@ -145,3 +145,24 @@ export async function signOutFirebase() {
     // ignore signout errors if uninitialized
   }
 }
+
+export async function getCurrentFirebaseIdToken(
+  runtimeConfig?: FirebaseWebConfig | null
+): Promise<{ idToken: string; displayName?: string } | null> {
+  try {
+    const cfg = runtimeConfig?.apiKey ? runtimeConfig : cachedConfig || getEnvFirebaseConfig();
+    if (!cfg?.apiKey || !cfg?.projectId) return null;
+    const auth = getFirebaseAuth(cfg);
+    if (typeof auth.authStateReady === "function") {
+      await auth.authStateReady();
+    }
+    if (!auth.currentUser) return null;
+    const idToken = await auth.currentUser.getIdToken(true);
+    return {
+      idToken,
+      displayName: auth.currentUser.displayName || undefined,
+    };
+  } catch {
+    return null;
+  }
+}

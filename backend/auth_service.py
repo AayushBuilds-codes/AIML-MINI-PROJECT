@@ -272,6 +272,29 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> Option
             existing = db.query(models.User).filter(models.User.email == claim_email).first()
             if existing:
                 return existing
+
+            # Session resilience: if Firestore cold-hydration hit quota/429, materialize the
+            # verified JWT identity locally without triggering a Firestore write or 401 logout.
+            prev_hydrating = bool(db.info.get("_hydrating"))
+            db.info["_hydrating"] = True
+            try:
+                restored = models.User(
+                    email=claim_email,
+                    name=(payload.get("name") or claim_email.split("@")[0]).strip(),
+                    auth_provider=payload.get("provider") or "firebase",
+                    role="Security Analyst",
+                    cloud_tier="Firebase Auth · Cloud Vault",
+                )
+                if user_id is not None:
+                    restored.user_id = user_id
+                restored = db.merge(restored)
+                db.commit()
+                db.refresh(restored)
+                return restored
+            except Exception:
+                db.rollback()
+            finally:
+                db.info["_hydrating"] = prev_hydrating
         return None
 
     # Allow direct Firebase ID token as Bearer token

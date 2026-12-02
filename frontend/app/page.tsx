@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, getStoredToken } from "@/lib/api";
+import { getCurrentFirebaseIdToken } from "@/lib/firebase";
 import type {
   UserProfile,
   QueueItem,
@@ -109,17 +110,27 @@ export default function DashboardPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.resolve(getStoredToken()).then((token) => {
-      if (!active) return;
+    (async () => {
       if (typeof window !== "undefined" && window.location.search.includes("workspace=1")) {
         setShowWorkspace(true);
       }
-      if (!token) {
-        setBooting(false);
+      const token = getStoredToken();
+      if (token) {
+        if (active) await initAuthenticatedSession();
         return;
       }
-      void initAuthenticatedSession();
-    });
+      const fb = await getCurrentFirebaseIdToken();
+      if (fb?.idToken && active) {
+        try {
+          await api.loginFirebase(fb.idToken, fb.displayName);
+          if (active) await initAuthenticatedSession();
+          return;
+        } catch {
+          // ignore silent restore failure
+        }
+      }
+      if (active) setBooting(false);
+    })();
     return () => {
       active = false;
     };
@@ -127,7 +138,11 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return;
-    const timer = setInterval(() => void refreshTelemetry(), 15_000);
+    const timer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void refreshTelemetry();
+      }
+    }, 45_000);
     return () => clearInterval(timer);
   }, [user, refreshTelemetry]);
 

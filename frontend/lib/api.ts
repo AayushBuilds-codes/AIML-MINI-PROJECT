@@ -11,7 +11,7 @@ import type {
   AssistantMessageItem,
   WorkspaceOverviewResponse,
 } from "./types";
-import { signOutFirebase } from "./firebase";
+import { getCurrentFirebaseIdToken, signOutFirebase } from "./firebase";
 
 export function getApiUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
@@ -77,7 +77,35 @@ async function downloadAuthenticatedFile(path: string, fallbackFilename: string)
   window.URL.revokeObjectURL(url);
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+let refreshSessionPromise: Promise<string | null> | null = null;
+
+async function refreshSessionFromFirebase(): Promise<string | null> {
+  if (refreshSessionPromise) return refreshSessionPromise;
+  refreshSessionPromise = (async () => {
+    try {
+      const fb = await getCurrentFirebaseIdToken();
+      if (!fb?.idToken) return null;
+      const res = await fetch(`${getApiUrl()}/auth/firebase`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ id_token: fb.idToken, name: fb.displayName }),
+      });
+      if (!res.ok) return null;
+      const payload = (await res.json()) as { token?: string };
+      if (!payload?.token) return null;
+      setStoredToken(payload.token);
+      return payload.token;
+    } catch {
+      return null;
+    } finally {
+      refreshSessionPromise = null;
+    }
+  })();
+  return refreshSessionPromise;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}, _retried = false): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(init.headers || {});
   if (token && !headers.has("Authorization")) {
@@ -96,6 +124,15 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   } catch {
     throw new Error("Backend server unreachable. Please make sure the API server is running.");
+  }
+
+  if (res.status === 401 && !_retried && !path.startsWith("/auth/login") && !path.startsWith("/auth/register") && !path.startsWith("/auth/firebase")) {
+    const refreshed = await refreshSessionFromFirebase();
+    if (refreshed) {
+      const retryHeaders = new Headers(init.headers || {});
+      retryHeaders.set("Authorization", `Bearer ${refreshed}`);
+      return apiFetch<T>(path, { ...init, headers: retryHeaders }, true);
+    }
   }
 
   if (res.status === 401) {
