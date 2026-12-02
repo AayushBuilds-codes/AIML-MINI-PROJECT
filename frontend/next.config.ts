@@ -10,8 +10,6 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
-  cacheComponents: isVercel,
-  partialPrefetching: isVercel,
   turbopack: {
     rules: {
       "*.css": {
