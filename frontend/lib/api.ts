@@ -15,14 +15,23 @@ import { signOutFirebase } from "./firebase";
 
 export function getApiUrl(): string {
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
-  if (configured) return configured;
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
-    if (host !== "localhost" && host !== "127.0.0.1") {
+    const isLocalBrowser = host === "localhost" || host === "127.0.0.1";
+    const isLocalConfigured = Boolean(
+      configured && (configured.includes("127.0.0.1") || configured.includes("localhost"))
+    );
+    if (configured && (!isLocalConfigured || isLocalBrowser)) {
+      return configured;
+    }
+    if (host.endsWith(".web.app") || host.endsWith(".firebaseapp.com")) {
+      return "https://aiml-mini-project-ochre.vercel.app/api";
+    }
+    if (!isLocalBrowser) {
       return "/api";
     }
   }
-  return "http://127.0.0.1:8000";
+  return configured || "http://127.0.0.1:8000";
 }
 
 const TOKEN_STORAGE_KEY = "aura_auth_token";

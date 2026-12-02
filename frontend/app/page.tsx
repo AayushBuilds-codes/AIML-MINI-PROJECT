@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, getStoredToken } from "@/lib/api";
 import type {
@@ -48,8 +48,11 @@ export default function DashboardPage() {
   const [fixingAll, setFixingAll] = useState(false);
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [savingDecisionId, setSavingDecisionId] = useState<number | null>(null);
+  const refreshInFlightRef = useRef(false);
 
   const refreshTelemetry = useCallback(async () => {
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
     try {
       const [overviewRes, scansRes, logsRes] = await Promise.all([
         api.getWorkspaceOverview(),
@@ -61,6 +64,8 @@ export default function DashboardPage() {
       setAuditLogs(logsRes.logs);
     } catch {
       // ignore transient polling errors
+    } finally {
+      refreshInFlightRef.current = false;
     }
   }, []);
 
@@ -367,8 +372,8 @@ export default function DashboardPage() {
       }}
       activeScan={activeScan}
       repositories={overview?.repositories || []}
-      duplicatesGrouped={overview?.summary.duplicates_grouped ?? 33}
-      waitingForReview={overview?.summary.waiting_for_review ?? 4}
+      duplicatesGrouped={overview?.summary.duplicates_grouped ?? 0}
+      waitingForReview={overview?.summary.waiting_for_review ?? 0}
       alertsCount={queue.length}
       fixedCount={fixedCount}
       scansCount={scans.length}

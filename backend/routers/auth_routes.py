@@ -253,7 +253,10 @@ def login_with_google(payload: schemas.GoogleAuthRequest, response: Response, db
         redirect_uri=payload.redirect_uri,
     )
     email = info["email"].strip().lower()
-    user = db.query(models.User).filter((models.User.google_sub == info["sub"]) | (models.User.email == email)).first()
+    sub = info["sub"]
+    user = db.query(models.User).filter(models.User.google_sub == sub).first()
+    if not user:
+        user = db.query(models.User).filter(models.User.email == email).first()
 
     created = user is None
     if created:
@@ -263,7 +266,7 @@ def login_with_google(payload: schemas.GoogleAuthRequest, response: Response, db
             name=info["name"],
             avatar_url=info.get("picture"),
             auth_provider="google",
-            google_sub=info["sub"],
+            google_sub=sub,
             recovery_key_hash=recovery_hash,
             role="Cloud Security Analyst",
             cloud_tier="Google Cloud Sync",
@@ -271,7 +274,10 @@ def login_with_google(payload: schemas.GoogleAuthRequest, response: Response, db
         db.add(user)
     else:
         user.auth_provider = "google"
-        user.google_sub = user.google_sub or info["sub"]
+        if not user.google_sub:
+            conflict = db.query(models.User).filter(models.User.google_sub == sub, models.User.user_id != user.user_id).first()
+            if not conflict:
+                user.google_sub = sub
         user.avatar_url = info.get("picture") or user.avatar_url
         user.name = info.get("name") or user.name
         user.last_login_at = _utc_now()

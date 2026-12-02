@@ -1,4 +1,35 @@
 {
+  "hosting": {
+    "public": "frontend/out",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cross-Origin-Opener-Policy",
+            "value": "same-origin-allow-popups"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  },
   "auth": {
     "providers": {
       "emailPassword": true,
@@ -6,6 +37,9 @@
         "oAuthBrandDisplayName": "DevSecOps",
         "supportEmail": "aayushagarwaltech@gmail.com",
         "authorizedRedirectUris": [
+          "https://miniproject22-27521.web.app",
+          "https://miniproject22-27521.web.app/__/auth/handler",
+          "https://miniproject22-27521.firebaseapp.com",
           "https://miniproject22-27521.firebaseapp.com/__/auth/handler",
           "https://aiml-mini-project-ochre.vercel.app/__/auth/handler",
           "http://localhost:3000"

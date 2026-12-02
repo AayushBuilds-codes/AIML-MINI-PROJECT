@@ -37,7 +37,13 @@ JWT_SECRET = _resolve_jwt_secret()
 JWT_ALGORITHM = "HS256"
 SESSION_COOKIE_NAME = "aura_session"
 TOKEN_EXPIRE_HOURS = 72
-IS_HTTPS = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+IS_HTTPS = bool(
+    os.getenv("VERCEL")
+    or os.getenv("VERCEL_ENV")
+    or os.getenv("K_SERVICE")
+    or os.getenv("FUNCTION_TARGET")
+    or os.getenv("ENVIRONMENT", "").strip().lower() == "production"
+)
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip() or os.getenv("NEXT_PUBLIC_FIREBASE_PROJECT_ID", "").strip() or "miniproject22-27521"
 _RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -208,9 +214,10 @@ def get_or_create_firebase_user(
     preferred_name: Optional[str] = None,
 ) -> tuple[models.User, bool]:
     email = info["email"].strip().lower()
-    user = db.query(models.User).filter(
-        (models.User.google_sub == info["uid"]) | (models.User.email == email)
-    ).first()
+    uid = info["uid"]
+    user = db.query(models.User).filter(models.User.google_sub == uid).first()
+    if not user:
+        user = db.query(models.User).filter(models.User.email == email).first()
 
     provider_label = "google" if info.get("sign_in_provider") == "google.com" else "firebase"
     created = user is None
@@ -221,7 +228,7 @@ def get_or_create_firebase_user(
             name=(preferred_name or info.get("name") or email.split("@")[0]).strip(),
             avatar_url=info.get("picture"),
             auth_provider=provider_label,
-            google_sub=info["uid"],
+            google_sub=uid,
             recovery_key_hash=recovery_hash,
             role="Security Analyst",
             cloud_tier="Firebase Auth · Cloud Vault",
@@ -229,7 +236,10 @@ def get_or_create_firebase_user(
         db.add(user)
     else:
         user.auth_provider = provider_label
-        user.google_sub = user.google_sub or info["uid"]
+        if not user.google_sub:
+            conflict = db.query(models.User).filter(models.User.google_sub == uid, models.User.user_id != user.user_id).first()
+            if not conflict:
+                user.google_sub = uid
         user.avatar_url = info.get("picture") or user.avatar_url
         if preferred_name and preferred_name.strip():
             user.name = preferred_name.strip()
@@ -257,23 +267,11 @@ def get_optional_user(request: Request, db: Session = Depends(get_db)) -> Option
             if user:
                 return user
 
-        # Serverless cold-start resilience: rehydrate user from verified JWT claims if /tmp SQLite reset
         claim_email = (payload.get("email") or "").strip().lower()
         if claim_email:
             existing = db.query(models.User).filter(models.User.email == claim_email).first()
             if existing:
                 return existing
-            rehydrated = models.User(
-                email=claim_email,
-                name=(payload.get("name") or claim_email.split("@")[0]).strip(),
-                auth_provider=payload.get("provider") or "firebase",
-                role="Security Analyst",
-                cloud_tier="Firebase Auth · Cloud Vault",
-            )
-            db.add(rehydrated)
-            db.commit()
-            db.refresh(rehydrated)
-            return rehydrated
         return None
 
     # Allow direct Firebase ID token as Bearer token

@@ -1,5 +1,5 @@
 # backend/database.py
-"""In-memory SQLAlchemy query engine synced with Firebase Firestore + per-account artifact storage."""
+"""In-memory SQLAlchemy query engine synchronized with Firebase Firestore + per-account artifact storage."""
 from __future__ import annotations
 
 import base64
@@ -9,6 +9,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import secrets
+import threading
+import time
 from typing import Any, Dict, List, Optional, Type
 import zlib
 
@@ -25,6 +28,7 @@ load_dotenv(dotenv_path=BACKEND_DIR / ".env")
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
 IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+IS_CLOUD_RUN = bool(os.getenv("K_SERVICE") or os.getenv("FUNCTION_TARGET"))
 ACTIVE_DB_PROVIDER = "firebase_firestore"
 FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 
@@ -36,6 +40,8 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+_http = requests.Session()
+_sync_lock = threading.RLock()
 _credentials: Optional[service_account.Credentials] = None
 _firebase_status: Dict[str, Any] = {
     "enabled": False,
@@ -45,9 +51,11 @@ _firebase_status: Dict[str, Any] = {
 }
 _listeners_registered = False
 _hydrating = False
+_local_revision: Optional[str] = None
 
 
 def get_db():
+    sync_with_firestore()
     db = SessionLocal()
     try:
         yield db
@@ -106,34 +114,35 @@ def _find_service_account() -> Optional[Dict[str, Any]]:
 
 def _get_auth_headers() -> Optional[Dict[str, str]]:
     global _credentials
-    if _credentials is None:
-        sa_dict = _find_service_account()
-        if not sa_dict:
-            return None
-        try:
-            project_id = (
-                sa_dict.get("project_id")
-                or os.getenv("FIREBASE_PROJECT_ID", "").strip()
-                or "miniproject22-27521"
-            )
-            _firebase_status["project_id"] = project_id
-            _credentials = service_account.Credentials.from_service_account_info(
-                sa_dict, scopes=[FIRESTORE_SCOPE]
-            )
-            _firebase_status["enabled"] = True
-            _firebase_status["error"] = None
-        except Exception as exc:
-            _firebase_status["enabled"] = False
-            _firebase_status["error"] = str(exc).split("\n")[0][:200]
-            return None
+    with _sync_lock:
+        if _credentials is None:
+            sa_dict = _find_service_account()
+            if not sa_dict:
+                return None
+            try:
+                project_id = (
+                    sa_dict.get("project_id")
+                    or os.getenv("FIREBASE_PROJECT_ID", "").strip()
+                    or "miniproject22-27521"
+                )
+                _firebase_status["project_id"] = project_id
+                _credentials = service_account.Credentials.from_service_account_info(
+                    sa_dict, scopes=[FIRESTORE_SCOPE]
+                )
+                _firebase_status["enabled"] = True
+                _firebase_status["error"] = None
+            except Exception as exc:
+                _firebase_status["enabled"] = False
+                _firebase_status["error"] = str(exc).split("\n")[0][:200]
+                return None
 
-    try:
-        if not _credentials.valid:
-            _credentials.refresh(GoogleAuthRequest())
-        return {"Authorization": f"Bearer {_credentials.token}", "Content-Type": "application/json"}
-    except Exception as exc:
-        _firebase_status["error"] = f"Firestore token refresh failed: {str(exc)[:160]}"
-        return None
+        try:
+            if not _credentials.valid:
+                _credentials.refresh(GoogleAuthRequest())
+            return {"Authorization": f"Bearer {_credentials.token}", "Content-Type": "application/json"}
+        except Exception as exc:
+            _firebase_status["error"] = f"Firestore token refresh failed: {str(exc)[:160]}"
+            return None
 
 
 def _base_docs_path() -> str:
@@ -204,15 +213,27 @@ def _deserialize_row(model_cls: Type[Any], fields: Dict[str, Dict[str, Any]]) ->
     return model_cls(**kwargs)
 
 
+def _fetch_remote_revision(headers: Dict[str, str]) -> Optional[str]:
+    try:
+        resp = _http.get(f"{_base_docs_url()}/devsecops_meta/revision", headers=headers, timeout=8)
+        if resp.status_code == 404:
+            return ""
+        resp.raise_for_status()
+        fields = resp.json().get("fields") or {}
+        return str(_from_fs_value(fields.get("rev", {})) or "")
+    except Exception:
+        return None
+
+
 def _list_collection_rows(col_name: str, headers: Dict[str, str]) -> List[Dict[str, Dict[str, Any]]]:
     rows: List[Dict[str, Dict[str, Any]]] = []
     page_token: Optional[str] = None
     url = f"{_base_docs_url()}/{col_name}"
     while True:
-        params: Dict[str, Any] = {"pageSize": 500}
+        params: Dict[str, Any] = {"pageSize": 300}
         if page_token:
             params["pageToken"] = page_token
-        resp = requests.get(url, headers=headers, params=params, timeout=10)
+        resp = _http.get(url, headers=headers, params=params, timeout=20)
         if resp.status_code == 404:
             return []
         resp.raise_for_status()
@@ -225,6 +246,30 @@ def _list_collection_rows(col_name: str, headers: Dict[str, str]) -> List[Dict[s
     return rows
 
 
+def _commit_firestore_writes(writes: List[Dict[str, Any]], headers: Dict[str, str]) -> None:
+    commit_url = f"{_base_docs_url()}:commit"
+    chunk_size = 399
+    for idx in range(0, len(writes), chunk_size):
+        chunk = writes[idx : idx + chunk_size]
+        last_exc: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                resp = _http.post(commit_url, headers=headers, json={"writes": chunk}, timeout=20)
+                if resp.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                    time.sleep(0.25 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(0.25 * (attempt + 1))
+                    continue
+        if last_exc is not None:
+            raise last_exc
+
+
 def _register_sync_listeners(session_factory) -> None:
     global _listeners_registered
     if _listeners_registered:
@@ -234,7 +279,7 @@ def _register_sync_listeners(session_factory) -> None:
 
     @event.listens_for(session_factory, "after_flush")
     def _track_pending_changes(session: Session, flush_context):
-        if _hydrating:
+        if _hydrating or session.info.get("_hydrating"):
             return
         pending = session.info.setdefault("_fs_pending", {"upserts": {}, "deletes": set()})
         for obj in list(session.new) + list(session.dirty):
@@ -252,7 +297,8 @@ def _register_sync_listeners(session_factory) -> None:
 
     @event.listens_for(session_factory, "after_commit")
     def _flush_to_firestore(session: Session):
-        if _hydrating:
+        global _local_revision
+        if _hydrating or session.info.get("_hydrating"):
             return
         pending = session.info.pop("_fs_pending", None)
         if not pending:
@@ -275,60 +321,153 @@ def _register_sync_listeners(session_factory) -> None:
 
         if not writes:
             return
+
+        new_rev = secrets.token_hex(12)
+        writes.append({
+            "update": {
+                "name": f"{base_path}/devsecops_meta/revision",
+                "fields": {
+                    "rev": _to_fs_value(new_rev),
+                    "updated_at": _to_fs_value(datetime.now(timezone.utc)),
+                },
+            }
+        })
         try:
-            commit_url = f"{_base_docs_url()}:commit"
-            for i in range(0, len(writes), 400):
-                resp = requests.post(commit_url, headers=headers, json={"writes": writes[i : i + 400]}, timeout=10)
-                resp.raise_for_status()
+            with _sync_lock:
+                _commit_firestore_writes(writes, headers)
+                _local_revision = new_rev
+                _firebase_status["error"] = None
         except Exception as exc:
+            _local_revision = None
             _firebase_status["error"] = f"Firestore sync error: {str(exc)[:160]}"
+            raise RuntimeError(f"Firestore persistence error: {exc}") from exc
 
     @event.listens_for(session_factory, "after_rollback")
     def _clear_pending(session: Session):
         session.info.pop("_fs_pending", None)
 
 
-def init_and_hydrate(session_factory=SessionLocal) -> Dict[str, Any]:
-    global _hydrating
+def _hydrate_all_locked(session_factory, headers: Dict[str, str], remote_rev: Optional[str]) -> None:
+    global _hydrating, _local_revision
+    import models
+
+    ordered = _ordered_models()
+
+    def _fetch(model_cls: Type[Any]):
+        return model_cls, _list_collection_rows(f"devsecops_{model_cls.__tablename__}", headers)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        fetched = dict(pool.map(_fetch, ordered))
+
+    # Filter out legacy orphaned child rows so stale documents never skew metrics
+    user_ids = {
+        _from_fs_value(f["user_id"])
+        for f in fetched.get(models.User, [])
+        if "user_id" in f and _from_fs_value(f["user_id"]) is not None
+    }
+    valid_scan_ids = {
+        _from_fs_value(f["scan_id"])
+        for f in fetched.get(models.ScanSession, [])
+        if "scan_id" in f
+        and _from_fs_value(f["scan_id"]) is not None
+        and _from_fs_value(f.get("user_id", {})) in user_ids
+    }
+    valid_alert_ids = {
+        _from_fs_value(f["alert_id"])
+        for f in fetched.get(models.Alert, [])
+        if "alert_id" in f
+        and _from_fs_value(f["alert_id"]) is not None
+        and (
+            _from_fs_value(f.get("scan_id", {})) is None
+            or _from_fs_value(f.get("scan_id", {})) in valid_scan_ids
+        )
+    }
+    valid_patch_ids = {
+        _from_fs_value(f["patch_id"])
+        for f in fetched.get(models.PatchCandidate, [])
+        if "patch_id" in f
+        and _from_fs_value(f["patch_id"]) is not None
+        and _from_fs_value(f.get("alert_id", {})) in valid_alert_ids
+    }
+
+    _hydrating = True
+    db: Session = session_factory()
+    db.info["_hydrating"] = True
+    loaded = 0
+    try:
+        # Clear local in-memory SQLite tables cleanly in child -> parent order
+        for model_cls in reversed(ordered):
+            db.execute(model_cls.__table__.delete())
+
+        for model_cls in ordered:
+            rows = fetched.get(model_cls, [])
+            for fields in rows:
+                if model_cls is models.ScanSession:
+                    if _from_fs_value(fields.get("scan_id", {})) not in valid_scan_ids:
+                        continue
+                elif model_cls is models.CloudArtifact:
+                    sc_id = _from_fs_value(fields.get("scan_id", {}))
+                    if sc_id is not None and sc_id not in valid_scan_ids:
+                        continue
+                elif model_cls is models.Alert:
+                    if _from_fs_value(fields.get("alert_id", {})) not in valid_alert_ids:
+                        continue
+                elif model_cls in (models.RiskAssessment, models.AlertCluster):
+                    rep_key = "representative_alert_id" if model_cls is models.AlertCluster else "alert_id"
+                    if _from_fs_value(fields.get(rep_key, {})) not in valid_alert_ids:
+                        continue
+                elif model_cls is models.PatchCandidate:
+                    if _from_fs_value(fields.get("patch_id", {})) not in valid_patch_ids:
+                        continue
+                elif model_cls in (models.ValidationRun, models.ReviewDecision):
+                    if _from_fs_value(fields.get("patch_id", {})) not in valid_patch_ids:
+                        continue
+
+                db.merge(_deserialize_row(model_cls, fields))
+            loaded += 1
+
+        db.commit()
+        _local_revision = remote_rev if remote_rev is not None else ""
+        _firebase_status["synced_collections"] = loaded
+        _firebase_status["error"] = None
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+        _hydrating = False
+
+
+def sync_with_firestore(session_factory=SessionLocal, force: bool = False) -> Dict[str, Any]:
     _register_sync_listeners(session_factory)
     headers = _get_auth_headers()
     if not headers:
         return dict(_firebase_status)
 
-    _hydrating = True
-    db: Session = session_factory()
-    loaded = 0
-    try:
-        ordered = _ordered_models()
-        missing = [m for m in ordered if db.query(m).first() is None]
-        if missing:
-            def _fetch(model_cls: Type[Any]):
-                return model_cls, _list_collection_rows(f"devsecops_{model_cls.__tablename__}", headers)
+    remote_rev = _fetch_remote_revision(headers)
+    if remote_rev is None:
+        return dict(_firebase_status)
 
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                fetched = dict(pool.map(_fetch, missing))
+    if not force and _local_revision is not None and remote_rev == _local_revision:
+        return dict(_firebase_status)
 
-            for model_cls in missing:
-                rows = fetched.get(model_cls, [])
-                if rows:
-                    for fields in rows:
-                        db.merge(_deserialize_row(model_cls, fields))
-                    db.commit()
-                loaded += 1
-        _firebase_status["synced_collections"] = loaded
-    except Exception as exc:
-        db.rollback()
-        _firebase_status["error"] = f"Firestore hydrate error: {str(exc)[:160]}"
-    finally:
-        db.close()
-        _hydrating = False
-
+    with _sync_lock:
+        if not force and _local_revision is not None and remote_rev == _local_revision:
+            return dict(_firebase_status)
+        try:
+            _hydrate_all_locked(session_factory, headers, remote_rev)
+        except Exception as exc:
+            _firebase_status["error"] = f"Firestore hydrate error: {str(exc)[:160]}"
     return dict(_firebase_status)
+
+
+def init_and_hydrate(session_factory=SessionLocal) -> Dict[str, Any]:
+    return sync_with_firestore(session_factory, force=True)
 
 
 def get_storage_backend_info() -> Dict[str, Any]:
     return {
-        "environment": "production" if IS_VERCEL else ENVIRONMENT,
+        "environment": "production" if (IS_VERCEL or IS_CLOUD_RUN) else ENVIRONMENT,
         "db_provider": "firebase_firestore" if _firebase_status.get("enabled") else "in_memory_ephemeral",
         "firebase_project_id": _firebase_status.get("project_id"),
         "cloud_db_configured": bool(_firebase_status.get("enabled")),

@@ -393,4 +393,16 @@ def run_ops(cmd, payload_name, obj, k, v, caller_role):
     assert "html.escape(" in fixed
     assert "raise PermissionError(" in fixed
 
-    client.delete(f"/scans/{scan_id}", headers=headers)
+    act = client.post(f"/scans/{scan_id}/activate", headers=headers)
+    assert act.status_code == 200 and act.json()["scan_id"] == scan_id
+
+    del_res = client.delete(f"/scans/{scan_id}", headers=headers)
+    assert del_res.status_code == 200
+
+    # Verify full deletion persists across Firestore cold re-hydration without resurrecting orphaned alerts
+    import database as db_mod
+    db_mod.sync_with_firestore(force=True)
+    ov_after = client.get("/workspace/overview", headers=headers)
+    assert ov_after.status_code == 200
+    assert all(r["scan_id"] != scan_id for r in ov_after.json()["repositories"])
+    assert all(f["scan_id"] != scan_id for f in ov_after.json()["findings"])

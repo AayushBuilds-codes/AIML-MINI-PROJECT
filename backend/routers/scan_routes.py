@@ -63,11 +63,27 @@ def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.A
     if current_text is None:
         raise HTTPException(status_code=404, detail="Source artifact not found in Firebase.")
 
-    new_lines = [line[2:] for line in (patch.diff or "").splitlines() if line.startswith("+ ")]
+    diff_lines = (patch.diff or "").splitlines()
+    new_lines = [line[2:] for line in diff_lines if line.startswith("+ ")]
+    orig_lines = [line[2:] for line in diff_lines if line.startswith("- ")]
     if not new_lines:
         raise HTTPException(status_code=422, detail="Patch has no replacement code.")
 
     line_no = alert.line or 1
+    lines = current_text.splitlines()
+    # Adjust line target if earlier approved patches shifted line offsets slightly
+    if orig_lines and lines:
+        expected = orig_lines[0].strip()
+        if expected and (line_no < 1 or line_no > len(lines) or lines[line_no - 1].strip() != expected):
+            for offset in range(1, 20):
+                for probe in (line_no - offset, line_no + offset):
+                    if 1 <= probe <= len(lines) and lines[probe - 1].strip() == expected:
+                        line_no = probe
+                        break
+                else:
+                    continue
+                break
+
     if (scan.language or "").lower() == "python":
         sql_vars = set()
         if "CWE-89" in (alert.cwe or "").upper():
@@ -81,18 +97,18 @@ def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.A
         if err:
             raise HTTPException(status_code=422, detail=f"Patch failed full-file Python AST verification: {err}")
     else:
-        lines = current_text.splitlines(keepends=True)
+        raw_lines = current_text.splitlines(keepends=True)
         line_index = max(0, line_no - 1)
-        if line_index >= len(lines):
+        if line_index >= len(raw_lines):
             raise HTTPException(status_code=422, detail="Original source line no longer exists.")
-        file_line = lines[line_index]
+        file_line = raw_lines[line_index]
         indent = file_line[: len(file_line) - len(file_line.lstrip())]
         newline = "\r\n" if "\r\n" in file_line else "\n"
-        lines[line_index : line_index + 1] = [
+        raw_lines[line_index : line_index + 1] = [
             (line if line.startswith((" ", "\t")) else (indent + line if line.strip() else "")) + newline
             for line in new_lines
         ]
-        fixed_text = "".join(lines)
+        fixed_text = "".join(raw_lines)
 
     store_cloud_artifact(
         db,
@@ -295,8 +311,17 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
         .all()
     )
     scan_by_id = {s.scan_id: s for s in scans}
-    for s in scans:
-        run_intelligence_pipeline(db, scan_id=s.scan_id)
+    if scans:
+        missing_risk = (
+            db.query(models.Alert.scan_id)
+            .outerjoin(models.RiskAssessment)
+            .filter(models.Alert.user_id == user.user_id, models.RiskAssessment.alert_id.is_(None))
+            .distinct()
+            .all()
+        )
+        for (missing_scan_id,) in missing_risk:
+            if missing_scan_id in scan_by_id:
+                run_intelligence_pipeline(db, scan_id=missing_scan_id)
 
     results = (
         db.query(models.Alert, models.RiskAssessment)
@@ -306,10 +331,11 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
         .all()
     )
 
-    alert_ids = [a.alert_id for a, _ in results]
+    alert_ids = [a.alert_id for a, _ in results if a.scan_id in scan_by_id]
     cluster_rows = (
         db.query(models.AlertCluster)
         .filter(models.AlertCluster.representative_alert_id.in_(alert_ids))
+        .order_by(models.AlertCluster.cluster_id.asc())
         .all()
         if alert_ids
         else []
@@ -319,8 +345,31 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
         if row.status == "Clustered_Sibling":
             siblings_by_rep[row.representative_alert_id] = siblings_by_rep.get(row.representative_alert_id, 0) + 1
 
+    # Bulk-load latest PatchCandidate & ValidationRun to avoid N+1 query overhead
+    latest_patch_by_alert: dict[int, models.PatchCandidate] = {}
+    if alert_ids:
+        all_patches = (
+            db.query(models.PatchCandidate)
+            .filter(models.PatchCandidate.alert_id.in_(alert_ids))
+            .order_by(models.PatchCandidate.patch_id.asc())
+            .all()
+        )
+        for p in all_patches:
+            latest_patch_by_alert[p.alert_id] = p
+
+    patch_ids = [p.patch_id for p in latest_patch_by_alert.values()]
+    latest_val_by_patch: dict[int, models.ValidationRun] = {}
+    if patch_ids:
+        all_vals = (
+            db.query(models.ValidationRun)
+            .filter(models.ValidationRun.patch_id.in_(patch_ids))
+            .order_by(models.ValidationRun.run_id.asc())
+            .all()
+        )
+        for v in all_vals:
+            latest_val_by_patch[v.patch_id] = v
+
     findings = []
-    duplicates_grouped = 0
     patches_ready = 0
     waiting_for_review = 0
     approved_count = 0
@@ -329,24 +378,10 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
         scan = scan_by_id.get(alert.scan_id)
         if not scan:
             continue
-        patch = (
-            db.query(models.PatchCandidate)
-            .filter(models.PatchCandidate.alert_id == alert.alert_id)
-            .order_by(models.PatchCandidate.patch_id.desc())
-            .first()
-        )
-        validation = (
-            db.query(models.ValidationRun)
-            .filter(models.ValidationRun.patch_id == patch.patch_id)
-            .order_by(models.ValidationRun.run_id.desc())
-            .first()
-            if patch
-            else None
-        )
-        cluster = db.query(models.AlertCluster).filter(models.AlertCluster.representative_alert_id == alert.alert_id).first()
-        cluster_status = cluster.status if cluster else "Primary_Vector"
-        if cluster_status == "Clustered_Sibling":
-            duplicates_grouped += 1
+        patch = latest_patch_by_alert.get(alert.alert_id)
+        validation = latest_val_by_patch.get(patch.patch_id) if patch else None
+        dup_count = siblings_by_rep.get(alert.alert_id, 0)
+        cluster_status = "Primary_Vector" if dup_count > 0 or alert.alert_id in siblings_by_rep else "Primary_Vector"
         if patch and patch.status in ("Validated_Ready_For_Review", "Approved_By_Human"):
             patches_ready += 1
         if patch and patch.status == "Approved_By_Human":
@@ -372,7 +407,7 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
             "priority_score": risk.priority_score,
             "rationale": risk.explanation,
             "cluster_status": cluster_status,
-            "duplicates_count": siblings_by_rep.get(alert.alert_id, 0),
+            "duplicates_count": dup_count,
             "created_at": alert.timestamp.isoformat() if alert.timestamp else None,
             "patch": {
                 "patch_id": patch.patch_id,
@@ -385,6 +420,7 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
         })
 
     total_signals = len(findings)
+    duplicates_grouped = sum(siblings_by_rep.values())
     prioritized_findings = max(0, total_signals - duplicates_grouped) if total_signals else 0
     return {
         "status": "success",
@@ -457,7 +493,6 @@ def activate_scan(scan_id: int, user: models.User = Depends(auth_service.require
         raise HTTPException(status_code=404, detail="Scan session not found.")
     scan.updated_at = datetime.now(timezone.utc)
     db.commit()
-    _get_or_create_scan_files(db, scan)
     return {"status": "success", "scan_id": scan.scan_id}
 
 
@@ -467,19 +502,30 @@ def delete_scan(scan_id: int, user: models.User = Depends(auth_service.require_c
     if not scan:
         raise HTTPException(status_code=404, detail="Scan session not found.")
 
-    alert_ids = [a.alert_id for a in db.query(models.Alert).filter(models.Alert.scan_id == scan_id).all()]
+    # Use ORM db.delete() so SQLAlchemy after_flush deletes every child document in Firestore too
+    alerts = db.query(models.Alert).filter(models.Alert.scan_id == scan_id).all()
+    alert_ids = [a.alert_id for a in alerts]
     if alert_ids:
-        patch_ids = [p.patch_id for p in db.query(models.PatchCandidate).filter(models.PatchCandidate.alert_id.in_(alert_ids)).all()]
+        patches = db.query(models.PatchCandidate).filter(models.PatchCandidate.alert_id.in_(alert_ids)).all()
+        patch_ids = [p.patch_id for p in patches]
         if patch_ids:
-            db.query(models.ReviewDecision).filter(models.ReviewDecision.patch_id.in_(patch_ids)).delete(synchronize_session=False)
-            db.query(models.ValidationRun).filter(models.ValidationRun.patch_id.in_(patch_ids)).delete(synchronize_session=False)
-            db.query(models.PatchCandidate).filter(models.PatchCandidate.patch_id.in_(patch_ids)).delete(synchronize_session=False)
-        db.query(models.RiskAssessment).filter(models.RiskAssessment.alert_id.in_(alert_ids)).delete(synchronize_session=False)
-        db.query(models.AlertCluster).filter(models.AlertCluster.representative_alert_id.in_(alert_ids)).delete(synchronize_session=False)
-        db.query(models.Alert).filter(models.Alert.alert_id.in_(alert_ids)).delete(synchronize_session=False)
+            for obj in db.query(models.ReviewDecision).filter(models.ReviewDecision.patch_id.in_(patch_ids)).all():
+                db.delete(obj)
+            for obj in db.query(models.ValidationRun).filter(models.ValidationRun.patch_id.in_(patch_ids)).all():
+                db.delete(obj)
+            for obj in patches:
+                db.delete(obj)
+        for obj in db.query(models.RiskAssessment).filter(models.RiskAssessment.alert_id.in_(alert_ids)).all():
+            db.delete(obj)
+        for obj in db.query(models.AlertCluster).filter(models.AlertCluster.representative_alert_id.in_(alert_ids)).all():
+            db.delete(obj)
+        for obj in alerts:
+            db.delete(obj)
 
-    db.query(models.CloudArtifact).filter(models.CloudArtifact.scan_id == scan_id).delete(synchronize_session=False)
-    db.query(models.AuditLog).filter(models.AuditLog.scan_id == scan_id).delete(synchronize_session=False)
+    for obj in db.query(models.CloudArtifact).filter(models.CloudArtifact.scan_id == scan_id).all():
+        db.delete(obj)
+    for obj in db.query(models.AuditLog).filter(models.AuditLog.scan_id == scan_id).all():
+        db.delete(obj)
     db.delete(scan)
     db.commit()
     cache_memory.invalidate_prefix(f"queue:u{user.user_id}:")
@@ -498,7 +544,15 @@ def get_alert_queue(scan_id: Optional[int] = None, user: models.User = Depends(a
     if not scan:
         return {"status": "success", "scan": None, "queue": [], "cache_hit": False}
 
-    run_intelligence_pipeline(db, scan_id=scan.scan_id)
+    missing_risk = (
+        db.query(models.Alert.alert_id)
+        .outerjoin(models.RiskAssessment)
+        .filter(models.Alert.scan_id == scan.scan_id, models.RiskAssessment.alert_id.is_(None))
+        .first()
+    )
+    if missing_risk:
+        run_intelligence_pipeline(db, scan_id=scan.scan_id)
+
     results = (
         db.query(models.Alert, models.RiskAssessment)
         .join(models.RiskAssessment)
@@ -507,17 +561,48 @@ def get_alert_queue(scan_id: Optional[int] = None, user: models.User = Depends(a
         .all()
     )
 
+    alert_ids = [a.alert_id for a, _ in results]
+    latest_patch_by_alert: dict[int, models.PatchCandidate] = {}
+    if alert_ids:
+        for p in (
+            db.query(models.PatchCandidate)
+            .filter(models.PatchCandidate.alert_id.in_(alert_ids))
+            .order_by(models.PatchCandidate.patch_id.asc())
+            .all()
+        ):
+            latest_patch_by_alert[p.alert_id] = p
+
+    patch_ids = [p.patch_id for p in latest_patch_by_alert.values()]
+    latest_val_by_patch: dict[int, models.ValidationRun] = {}
+    if patch_ids:
+        for v in (
+            db.query(models.ValidationRun)
+            .filter(models.ValidationRun.patch_id.in_(patch_ids))
+            .order_by(models.ValidationRun.run_id.asc())
+            .all()
+        ):
+            latest_val_by_patch[v.patch_id] = v
+
+    cluster_by_rep: dict[int, str] = {}
+    if alert_ids:
+        for c in (
+            db.query(models.AlertCluster)
+            .filter(models.AlertCluster.representative_alert_id.in_(alert_ids))
+            .order_by(models.AlertCluster.cluster_id.asc())
+            .all()
+        ):
+            cluster_by_rep.setdefault(c.representative_alert_id, c.status)
+
     queue = []
     for alert, risk in results:
-        patch = db.query(models.PatchCandidate).filter(models.PatchCandidate.alert_id == alert.alert_id).order_by(models.PatchCandidate.patch_id.desc()).first()
-        validation = db.query(models.ValidationRun).filter(models.ValidationRun.patch_id == patch.patch_id).order_by(models.ValidationRun.run_id.desc()).first() if patch else None
-        cluster = db.query(models.AlertCluster).filter(models.AlertCluster.representative_alert_id == alert.alert_id).first()
+        patch = latest_patch_by_alert.get(alert.alert_id)
+        validation = latest_val_by_patch.get(patch.patch_id) if patch else None
         queue.append({
             "alert_id": alert.alert_id, "scan_id": alert.scan_id, "scanner": alert.scanner,
             "rule_id": alert.rule_id, "cwe": alert.cwe, "file_path": scan.filename, "line": alert.line,
             "severity": alert.raw_severity, "confidence": alert.confidence, "description": alert.description,
             "code_snippet": alert.code_snippet, "priority_score": risk.priority_score,
-            "rationale": risk.explanation, "cluster_status": cluster.status if cluster else "Unique",
+            "rationale": risk.explanation, "cluster_status": cluster_by_rep.get(alert.alert_id, "Unique"),
             "patch": {
                 "patch_id": patch.patch_id, "diff": patch.diff, "status": patch.status,
                 "generation_method": patch.generation_method, "explanation": patch.explanation,

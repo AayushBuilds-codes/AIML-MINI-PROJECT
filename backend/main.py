@@ -59,7 +59,11 @@ app = FastAPI(title="Aura DevSecOps AI Engine", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1):\d+",
+    allow_origin_regex=(
+        r"^(http://(localhost|127\.0\.0\.1):\d+"
+        r"|https://miniproject22-27521\.(web\.app|firebaseapp\.com)"
+        r"|https://[a-zA-Z0-9-]+\.(web\.app|firebaseapp\.com|vercel\.app|a\.run\.app))$"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
