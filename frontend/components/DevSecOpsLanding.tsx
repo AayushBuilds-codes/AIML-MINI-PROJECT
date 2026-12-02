@@ -103,7 +103,7 @@ const FEATURES = [
   },
 ];
 
-export function SentinelLanding({ onLaunchSandbox, launching }: SentinelLandingProps) {
+export function DevSecOpsLanding({ onLaunchSandbox, launching }: SentinelLandingProps) {
   const [sampleId, setSampleId] = useState("python");
   const [previewMode, setPreviewMode] = useState<"findings" | "patch">("patch");
   const activeSample = INTERACTIVE_SAMPLES.find((s) => s.id === sampleId) || INTERACTIVE_SAMPLES[0];

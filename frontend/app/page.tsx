@@ -19,7 +19,7 @@ import type {
 } from "@/lib/types";
 import { useToast } from "@/components/ToastProvider";
 import { AppShell, type NavSection } from "@/components/AppShell";
-import { SentinelLanding } from "@/components/SentinelLanding";
+import { DevSecOpsLanding } from "@/components/DevSecOpsLanding";
 import { SignalSiftWorkspace } from "@/components/SignalSiftWorkspace";
 import { WorkbenchIDE } from "@/components/WorkbenchIDE";
 import { ModelTrainerPanel } from "@/components/ModelTrainerPanel";
@@ -352,7 +352,7 @@ export default function DashboardPage() {
   }
 
   if (!user) {
-    return <SentinelLanding onLaunchSandbox={handleLaunchSandbox} launching={launchingSandbox} />;
+    return <DevSecOpsLanding onLaunchSandbox={handleLaunchSandbox} launching={launchingSandbox} />;
   }
 
   const fixedCount = queue.filter((q) => patchesByAlert[q.alert_id]?.status === "Approved_By_Human").length;
