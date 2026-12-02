@@ -14,16 +14,12 @@ from sqlalchemy.orm import Session
 
 try:
     import models
-    from cache_service import cache_memory
-    from cloud_storage_service import get_account_cloud_stats
-    from llm_client import generate_text
-    from text_ml import cosine_sim, tfidf_vectors
+    from database import get_account_cloud_stats
+    from engine_utils import cache_memory, cosine_sim, generate_text, tfidf_vectors
 except ModuleNotFoundError:
     from backend import models
-    from backend.cache_service import cache_memory
-    from backend.cloud_storage_service import get_account_cloud_stats
-    from backend.llm_client import generate_text
-    from backend.text_ml import cosine_sim, tfidf_vectors
+    from backend.database import get_account_cloud_stats
+    from backend.engine_utils import cache_memory, cosine_sim, generate_text, tfidf_vectors
 
 
 DEFAULT_WEBSITE_KNOWLEDGE: List[Dict[str, str]] = [

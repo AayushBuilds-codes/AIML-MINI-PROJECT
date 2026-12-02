@@ -9,13 +9,12 @@ from typing import Tuple, Optional, List
 from sqlalchemy.orm import Session
 
 try:
+    import database
     import models
-    from cache_service import cache_memory
-    from llm_client import generate_text
+    from engine_utils import cache_memory, generate_text
 except ModuleNotFoundError:
-    from backend import models
-    from backend.cache_service import cache_memory
-    from backend.llm_client import generate_text
+    from backend import database, models
+    from backend.engine_utils import cache_memory, generate_text
 
 
 def _heuristic_secure_patch(original_line: str, cwe: str, language: str) -> Tuple[str, str]:
@@ -113,7 +112,13 @@ def _heuristic_secure_patch(original_line: str, cwe: str, language: str) -> Tupl
     return f"{indent}# HARDENED ({cwe}): {stripped}", f"Annotated {cwe} line for manual security hardening."
 
 
-def _read_alert_line(alert: models.Alert) -> str:
+def _read_alert_line(alert: models.Alert, db: Optional[Session] = None) -> str:
+    if db is not None and alert.user_id and alert.scan_id:
+        source_text = database.get_scan_source_text(db, alert.user_id, alert.scan_id, "fixed_source")
+        if source_text:
+            lines = source_text.splitlines()
+            if 0 < (alert.line or 1) <= len(lines):
+                return lines[alert.line - 1].rstrip("\r\n")
     if alert.file_path and os.path.exists(alert.file_path):
         try:
             with open(alert.file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -130,7 +135,7 @@ def generate_patch_for_alert(db: Session, alert_id: int, force_refresh: bool = F
     if not alert:
         return None
 
-    original_code = _read_alert_line(alert)
+    original_code = _read_alert_line(alert, db=db)
     language = alert.language or "Unknown"
 
     custom_rule = (

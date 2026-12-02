@@ -19,7 +19,7 @@ def test_full_end_to_end_multi_account_cache_and_cloud_vault():
     assert client.get("/api/health/db").status_code == 200
     assert client.get("/api/system/check").status_code == 200
 
-    import text_ml
+    import engine_utils as text_ml
     labels = text_ml.cluster_texts(["sql injection query", "sql injection string", "xss html output"])
     assert len(labels) == 3 and labels[0] == labels[1]
 

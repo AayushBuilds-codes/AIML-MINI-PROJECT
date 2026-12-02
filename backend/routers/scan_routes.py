@@ -7,37 +7,39 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
-from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 import assistant_service
 import auth_service
-import ml_service
 import models
 import patch_service
 import schemas
-from cache_service import cache_memory
-from cloud_storage_service import (
-    cleanup_local_ephemeral_file,
+from database import (
+    get_account_cloud_stats,
+    get_db,
+    get_scan_source_text,
+    get_storage_backend_info,
     read_cloud_artifact_text,
     store_cloud_artifact,
 )
-from database import get_db
-from language_service import detect_language, get_mime_type
-from scanner_service import scan_file
+from engine_utils import (
+    cache_memory,
+    calculate_security_score,
+    detect_language,
+    get_mime_type,
+    is_llm_configured,
+    run_intelligence_pipeline,
+)
+from scanner_service import scan_bytes
 
 router = APIRouter(tags=["scans"])
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 SAMPLE_DIR = Path(__file__).resolve().parent.parent / "uploads"
-if os.getenv("VERCEL") or os.getenv("VERCEL_ENV"):
-    UPLOAD_DIR = Path("/tmp/aura_uploads")
-else:
-    UPLOAD_DIR = SAMPLE_DIR
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_CODE_EXTENSIONS = {
     ".py", ".pyw", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx",
@@ -56,56 +58,11 @@ def _resolve_active_scan(db: Session, user: models.User, scan_id: Optional[int] 
     return q.order_by(models.ScanSession.updated_at.desc(), models.ScanSession.scan_id.desc()).first()
 
 
-def _get_or_create_scan_files(db: Session, scan: models.ScanSession) -> tuple[str, str]:
-    if scan.file_path and os.path.exists(scan.file_path):
-        fixed_path = str(UPLOAD_DIR / f"fixed_{os.path.basename(scan.file_path)}")
-        if not os.path.exists(fixed_path):
-            shutil.copyfile(scan.file_path, fixed_path)
-        return scan.file_path, fixed_path
-
-    raw_artifact = (
-        db.query(models.CloudArtifact)
-        .filter(
-            models.CloudArtifact.user_id == scan.user_id,
-            models.CloudArtifact.scan_id == scan.scan_id,
-            models.CloudArtifact.artifact_type == "raw_source",
-        )
-        .order_by(models.CloudArtifact.artifact_id.desc())
-        .first()
-    )
-    if not raw_artifact:
-        raise HTTPException(status_code=404, detail="Source artifact not found locally or in Cloud Vault.")
-
-    hydrated_name = f"{scan.file_hash[:12]}_{scan.filename}"
-    original_path = str(UPLOAD_DIR / hydrated_name)
-    fixed_path = str(UPLOAD_DIR / f"fixed_{hydrated_name}")
-    Path(original_path).write_text(read_cloud_artifact_text(raw_artifact), encoding="utf-8")
-
-    fixed_artifact = (
-        db.query(models.CloudArtifact)
-        .filter(
-            models.CloudArtifact.user_id == scan.user_id,
-            models.CloudArtifact.scan_id == scan.scan_id,
-            models.CloudArtifact.artifact_type == "fixed_source",
-        )
-        .order_by(models.CloudArtifact.artifact_id.desc())
-        .first()
-    )
-    if fixed_artifact:
-        Path(fixed_path).write_text(read_cloud_artifact_text(fixed_artifact), encoding="utf-8")
-    else:
-        shutil.copyfile(original_path, fixed_path)
-
-    scan.file_path = original_path
-    for alert in db.query(models.Alert).filter(models.Alert.scan_id == scan.scan_id).all():
-        alert.file_path = original_path
-    db.commit()
-    return original_path, fixed_path
-
-
 def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.Alert, patch: models.PatchCandidate):
-    _, fixed_file_path = _get_or_create_scan_files(db, scan)
-    lines = Path(fixed_file_path).read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    current_text = get_scan_source_text(db, scan.user_id, scan.scan_id, "fixed_source")
+    if current_text is None:
+        raise HTTPException(status_code=404, detail="Source artifact not found in Firebase.")
+    lines = current_text.splitlines(keepends=True)
 
     new_lines = [line[2:] for line in (patch.diff or "").splitlines() if line.startswith("+ ")]
     if not new_lines:
@@ -124,8 +81,15 @@ def _apply_patch_and_sync(db: Session, scan: models.ScanSession, alert: models.A
     ]
     lines[line_index : line_index + 1] = replacement
     fixed_text = "".join(lines)
-    Path(fixed_file_path).write_text(fixed_text, encoding="utf-8")
-    store_cloud_artifact(db, scan.user_id, scan.scan_id, "fixed_source", f"fixed_{scan.filename}", fixed_text)
+    store_cloud_artifact(
+        db,
+        scan.user_id,
+        scan.scan_id,
+        "fixed_source",
+        f"fixed_{scan.filename}",
+        fixed_text,
+        replace_scan_type=True,
+    )
 
 
 def _refresh_scan_metrics(db: Session, scan: models.ScanSession):
@@ -143,7 +107,7 @@ def _refresh_scan_metrics(db: Session, scan: models.ScanSession):
 
     scan.alerts_count = len(alerts)
     scan.fixed_count = len(approved_ids)
-    scan.security_score = ml_service.calculate_security_score(alerts, approved_ids)
+    scan.security_score = calculate_security_score(alerts, approved_ids)
     db.commit()
     cache_memory.invalidate_prefix(f"queue:u{scan.user_id}:")
 
@@ -159,12 +123,6 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
     if b"\x00" in content_bytes:
         raise HTTPException(status_code=400, detail="Binary files are not supported.")
 
-    upload_id = uuid4().hex[:12]
-    file_path = str(UPLOAD_DIR / f"{upload_id}_{safe_name}")
-    fixed_path = str(UPLOAD_DIR / f"fixed_{upload_id}_{safe_name}")
-    Path(file_path).write_bytes(content_bytes)
-    shutil.copyfile(file_path, fixed_path)
-
     custom_rules = (
         db.query(models.CustomSecurityRule)
         .filter(
@@ -173,7 +131,7 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
         )
         .all()
     )
-    language, findings, cache_hit = scan_file(file_path, safe_name, custom_rules=custom_rules)
+    language, findings, cache_hit = scan_bytes(content_bytes, safe_name, custom_rules=custom_rules)
     scanner_names = sorted({f["scanner"] for f in findings if f["rule_id"] != "SCANNER_UNAVAILABLE"}) or ["AuraSAST"]
     line_count = len(content_bytes.decode("utf-8", errors="replace").splitlines())
 
@@ -182,7 +140,7 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
         filename=safe_name,
         language=language.get("language", "Unknown"),
         file_hash=hashlib.sha256(content_bytes).hexdigest(),
-        file_path=file_path,
+        file_path=f"firebase://{user.user_id}/{safe_name}",
         line_count=line_count,
         byte_size=len(content_bytes),
         alerts_count=len(findings),
@@ -194,7 +152,10 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
     db.commit()
     db.refresh(scan)
 
+    firebase_ref = f"firebase://{user.user_id}/{scan.scan_id}/{safe_name}"
+    scan.file_path = firebase_ref
     raw_artifact = store_cloud_artifact(db, user.user_id, scan.scan_id, "raw_source", safe_name, content_bytes)
+    store_cloud_artifact(db, user.user_id, scan.scan_id, "fixed_source", f"fixed_{safe_name}", content_bytes)
     scan.cloud_artifact_key = raw_artifact.cloud_key
 
     for f in findings:
@@ -207,7 +168,7 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
                 scanner=f["scanner"],
                 rule_id=f["rule_id"],
                 cwe=f["cwe"],
-                file_path=file_path,
+                file_path=firebase_ref,
                 line=f["line"],
                 raw_severity=f["raw_severity"],
                 confidence=f["confidence"],
@@ -220,7 +181,7 @@ def _ingest_code(db: Session, user: models.User, original_filename: str, content
         )
     db.commit()
 
-    ml_service.run_intelligence_pipeline(db, scan_id=scan.scan_id)
+    run_intelligence_pipeline(db, scan_id=scan.scan_id)
     _refresh_scan_metrics(db, scan)
 
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -320,7 +281,7 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
     )
     scan_by_id = {s.scan_id: s for s in scans}
     for s in scans:
-        ml_service.run_intelligence_pipeline(db, scan_id=s.scan_id)
+        run_intelligence_pipeline(db, scan_id=s.scan_id)
 
     results = (
         db.query(models.Alert, models.RiskAssessment)
@@ -504,9 +465,6 @@ def delete_scan(scan_id: int, user: models.User = Depends(auth_service.require_c
 
     db.query(models.CloudArtifact).filter(models.CloudArtifact.scan_id == scan_id).delete(synchronize_session=False)
     db.query(models.AuditLog).filter(models.AuditLog.scan_id == scan_id).delete(synchronize_session=False)
-    cleanup_local_ephemeral_file(scan.file_path)
-    if scan.file_path:
-        cleanup_local_ephemeral_file(str(UPLOAD_DIR / f"fixed_{os.path.basename(scan.file_path)}"))
     db.delete(scan)
     db.commit()
     cache_memory.invalidate_prefix(f"queue:u{user.user_id}:")
@@ -525,7 +483,7 @@ def get_alert_queue(scan_id: Optional[int] = None, user: models.User = Depends(a
     if not scan:
         return {"status": "success", "scan": None, "queue": [], "cache_hit": False}
 
-    ml_service.run_intelligence_pipeline(db, scan_id=scan.scan_id)
+    run_intelligence_pipeline(db, scan_id=scan.scan_id)
     results = (
         db.query(models.Alert, models.RiskAssessment)
         .join(models.RiskAssessment)
@@ -570,9 +528,6 @@ def api_generate_patch(alert_id: int, force: bool = False, user: models.User = D
     alert = db.query(models.Alert).filter(models.Alert.alert_id == alert_id, models.Alert.user_id == user.user_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found.")
-    scan = db.query(models.ScanSession).filter(models.ScanSession.scan_id == alert.scan_id).first()
-    if scan:
-        _get_or_create_scan_files(db, scan)
 
     patch = patch_service.generate_patch_for_alert(db, alert_id, force_refresh=force)
     if not patch:
@@ -600,7 +555,7 @@ def api_custom_patch(payload: schemas.CustomPatchRequest, user: models.User = De
     alert = db.query(models.Alert).filter(models.Alert.alert_id == payload.alert_id, models.Alert.user_id == user.user_id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found.")
-    orig = patch_service._read_alert_line(alert)
+    orig = patch_service._read_alert_line(alert, db=db)
     diff = f"- {orig}\n" + "\n".join(f"+ {line}" for line in payload.replacement_code.splitlines())
     patch = models.PatchCandidate(
         alert_id=alert.alert_id, diff=diff,
@@ -627,7 +582,6 @@ def api_fix_all_alerts(scan_id: Optional[int] = None, user: models.User = Depend
     scan = _resolve_active_scan(db, user, scan_id)
     if not scan:
         raise HTTPException(status_code=404, detail="No active scan found.")
-    _get_or_create_scan_files(db, scan)
 
     patches_map = {}
     batch = patch_service.generate_and_validate_all_alerts(db, scan_id=scan.scan_id, user_id=user.user_id)
@@ -683,12 +637,13 @@ def compare_files(scan_id: Optional[int] = None, user: models.User = Depends(aut
     scan = _resolve_active_scan(db, user, scan_id)
     if not scan:
         return {"filename": "", "original_code": "", "fixed_code": "", "language": "Source code"}
-    orig_path, fixed_path = _get_or_create_scan_files(db, scan)
+    orig_text = get_scan_source_text(db, user.user_id, scan.scan_id, "raw_source") or ""
+    fixed_text = get_scan_source_text(db, user.user_id, scan.scan_id, "fixed_source") or orig_text
     return {
         "scan_id": scan.scan_id,
         "filename": scan.filename,
-        "original_code": Path(orig_path).read_text(encoding="utf-8", errors="replace"),
-        "fixed_code": Path(fixed_path).read_text(encoding="utf-8", errors="replace"),
+        "original_code": orig_text,
+        "fixed_code": fixed_text,
         "language": scan.language or "Unknown",
     }
 
@@ -698,8 +653,14 @@ def download_latest_fixed_file(scan_id: Optional[int] = None, user: models.User 
     scan = _resolve_active_scan(db, user, scan_id)
     if not scan:
         raise HTTPException(status_code=404, detail="No scanned file found.")
-    _, fixed_file_path = _get_or_create_scan_files(db, scan)
-    return FileResponse(path=fixed_file_path, filename=f"fixed_{scan.filename}", media_type=get_mime_type(scan.filename))
+    fixed_text = get_scan_source_text(db, user.user_id, scan.scan_id, "fixed_source")
+    if fixed_text is None:
+        raise HTTPException(status_code=404, detail="File not found in Firebase.")
+    return PlainTextResponse(
+        fixed_text,
+        media_type=get_mime_type(scan.filename),
+        headers={"Content-Disposition": f'attachment; filename="fixed_{scan.filename}"'},
+    )
 
 
 @router.get("/files/export")
@@ -882,3 +843,175 @@ def delete_trained_model_rule(
     )
     db.commit()
     return {"status": "success", "deleted_id": custom_rule_id}
+
+
+@router.get("/health/db")
+def check_db_health(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "healthy", **get_storage_backend_info()}
+
+
+@router.get("/system/check")
+def run_system_check(db: Session = Depends(get_db)):
+    started = time.perf_counter()
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+
+    google_client_id = (
+        os.getenv("GOOGLE_CLIENT_ID", "").strip()
+        or os.getenv("NEXT_PUBLIC_GOOGLE_CLIENT_ID", "").strip()
+    )
+    storage_info = get_storage_backend_info()
+    return {
+        "status": "healthy" if db_ok else "degraded",
+        "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+        "checks": [
+            {"id": "database", "name": "Firebase Database", "status": "pass" if db_ok else "fail", "detail": f"Provider: {storage_info['db_provider']} ({storage_info['environment']})"},
+            {"id": "sast", "name": "SAST Scanners", "status": "pass", "detail": f"AuraSAST: ready · Bandit: {'ready' if shutil.which('bandit') else 'fallback'}"},
+            {"id": "ai_patch", "name": "AI Patch Engine", "status": "pass" if is_llm_configured() else "warn", "detail": "Gemini SDK + deterministic CWE fallback" if is_llm_configured() else "Deterministic CWE fallback active"},
+            {"id": "firebase_auth", "name": "Firebase Auth", "status": "pass" if auth_service.get_firebase_web_config().get("apiKey") else "warn", "detail": f"Project {auth_service.FIREBASE_PROJECT_ID}"},
+            {"id": "google_oauth", "name": "Google Sign-In", "status": "pass" if (google_client_id or auth_service.get_firebase_web_config().get("apiKey")) else "warn", "detail": "Enabled via Firebase" if auth_service.get_firebase_web_config().get("apiKey") else "Configure Firebase or GOOGLE_CLIENT_ID"},
+        ],
+    }
+
+
+@router.get("/cache/stats")
+def get_cache_stats(user: models.User = Depends(auth_service.require_current_user)):
+    return {"status": "success", "cache": cache_memory.stats(user_id=user.user_id)}
+
+
+@router.post("/cache/clear")
+def clear_user_cache(
+    namespace: Optional[str] = None,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    removed = cache_memory.clear(namespace=namespace, user_id=user.user_id if namespace == "queue" else None)
+    db.add(models.AuditLog(user_id=user.user_id, action="CACHE_PURGED", category="CACHE", details=f"Cleared {removed} entries."))
+    db.commit()
+    return {"status": "success", "removed_entries": removed, "cache": cache_memory.stats(user_id=user.user_id)}
+
+
+@router.get("/cloud/stats")
+def get_cloud_stats(user: models.User = Depends(auth_service.require_current_user), db: Session = Depends(get_db)):
+    return {"status": "success", "cloud": get_account_cloud_stats(db, user.user_id)}
+
+
+@router.get("/cloud/artifacts")
+def list_cloud_artifacts(user: models.User = Depends(auth_service.require_current_user), db: Session = Depends(get_db)):
+    artifacts = (
+        db.query(models.CloudArtifact)
+        .filter(models.CloudArtifact.user_id == user.user_id)
+        .order_by(models.CloudArtifact.created_at.desc())
+        .all()
+    )
+    return {
+        "status": "success",
+        "stats": get_account_cloud_stats(db, user.user_id),
+        "artifacts": [
+            {
+                "artifact_id": a.artifact_id,
+                "scan_id": a.scan_id,
+                "artifact_type": a.artifact_type,
+                "filename": a.filename,
+                "storage_provider": a.storage_provider,
+                "cloud_key": a.cloud_key,
+                "original_bytes": a.original_bytes,
+                "compressed_bytes": a.compressed_bytes,
+                "checksum": a.checksum[:16],
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+            for a in artifacts
+        ],
+    }
+
+
+@router.post("/cloud/offload/{scan_id}")
+def offload_scan_to_cloud(
+    scan_id: int,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    scan = db.query(models.ScanSession).filter(models.ScanSession.scan_id == scan_id, models.ScanSession.user_id == user.user_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan session not found.")
+    scan.cloud_offloaded = True
+    scan.status = "Cloud_Archived"
+    db.add(models.AuditLog(user_id=user.user_id, scan_id=scan.scan_id, action="CLOUD_OFFLOAD", category="CLOUD", details=f"Synced {scan.filename} to Firebase."))
+    db.commit()
+    return {"status": "success", "scan_id": scan.scan_id, "cloud": get_account_cloud_stats(db, user.user_id)}
+
+
+@router.get("/cloud/artifacts/{artifact_id}/download")
+def download_cloud_artifact(
+    artifact_id: int,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    artifact = db.query(models.CloudArtifact).filter(models.CloudArtifact.artifact_id == artifact_id, models.CloudArtifact.user_id == user.user_id).first()
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Cloud artifact not found.")
+    return PlainTextResponse(
+        read_cloud_artifact_text(artifact),
+        media_type=get_mime_type(artifact.filename),
+        headers={"Content-Disposition": f'attachment; filename="{artifact.filename}"'},
+    )
+
+
+@router.delete("/cloud/artifacts/{artifact_id}")
+def delete_cloud_artifact(
+    artifact_id: int,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    artifact = db.query(models.CloudArtifact).filter(models.CloudArtifact.artifact_id == artifact_id, models.CloudArtifact.user_id == user.user_id).first()
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Cloud artifact not found.")
+    db.delete(artifact)
+    db.commit()
+    return {"status": "deleted", "artifact_id": artifact_id}
+
+
+@router.get("/audit/logs")
+def get_audit_logs(
+    limit: int = 30,
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    logs = (
+        db.query(models.AuditLog)
+        .filter(models.AuditLog.user_id == user.user_id)
+        .order_by(models.AuditLog.log_id.desc())
+        .limit(min(limit, 100))
+        .all()
+    )
+    return {
+        "status": "success",
+        "logs": [
+            {
+                "log_id": l.log_id,
+                "scan_id": l.scan_id,
+                "action": l.action,
+                "category": l.category,
+                "details": l.details,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+            }
+            for l in logs
+        ],
+    }
+
+
+@router.get("/telemetry/overview")
+def get_telemetry_overview(
+    user: models.User = Depends(auth_service.require_current_user),
+    db: Session = Depends(get_db),
+):
+    return {
+        "status": "success",
+        "storage": get_storage_backend_info(),
+        "cache": cache_memory.stats(user_id=user.user_id),
+        "cloud": get_account_cloud_stats(db, user.user_id),
+    }

@@ -12,9 +12,8 @@ from sqlalchemy.orm import Session
 import auth_service
 import models
 import schemas
-from cache_service import cache_memory
-from cloud_storage_service import get_account_cloud_stats
-from database import get_db, get_storage_backend_info
+from database import get_account_cloud_stats, get_db, get_storage_backend_info
+from engine_utils import cache_memory
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

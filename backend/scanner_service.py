@@ -1,19 +1,19 @@
 # backend/scanner_service.py
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from language_service import detect_language
-    from cache_service import cache_memory
+    from engine_utils import detect_language, cache_memory
 except ModuleNotFoundError:
-    from backend.language_service import detect_language
-    from backend.cache_service import cache_memory
+    from backend.engine_utils import detect_language, cache_memory
 
 
 SAST_PATTERNS: List[Dict[str, Any]] = [
@@ -200,21 +200,16 @@ def _find_executable(name: str) -> str | None:
     return None
 
 
-def scan_file(
-    file_path: str,
+def scan_bytes(
+    content: bytes,
     original_filename: str = "",
     custom_rules: Optional[List[Any]] = None,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
     """
-    Scans a source file using Hybrid SAST (Bandit / Semgrep + Built-in AuraSAST)
-    backed by L1/L2 Cache Memory keyed by file content SHA-256.
-    Returns (language_info, findings_list, cache_hit).
+    Scans source bytes purely in memory using Hybrid SAST (Built-in AuraSAST + Trained Rules + optional Bandit/Semgrep).
+    Never persists uploaded files to local disk.
     """
-    with open(file_path, "rb") as source:
-        content = source.read()
-
-    content_hash = hashlib.sha256(content).hexdigest()
-    language = detect_language(original_filename or file_path, content)
+    language = detect_language(original_filename or "snippet.txt", content)
     language_id = language["language_id"]
 
     text = content.decode("utf-8", errors="ignore")
@@ -232,71 +227,73 @@ def scan_file(
             item["code_snippet"] = lines[line_no - 1].strip()[:240]
         alerts.append(item)
 
-    # 1. Bandit for Python
-    bandit_executable = _find_executable("bandit")
-    if language_id == "python" and bandit_executable:
-        try:
-            result = subprocess.run(
-                [bandit_executable, "-r", file_path, "-f", "json"],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
-            data = json.loads(result.stdout or '{"results": []}')
-            for finding in data.get("results", []):
-                line_no = finding.get("line_number") or 1
-                _add_alert({
-                    "scanner": "Bandit",
-                    "rule_id": finding.get("test_id") or "Bandit-Finding",
-                    "cwe": _cwe(finding, "Bandit"),
-                    "line": line_no,
-                    "raw_severity": _severity(finding, "Bandit"),
-                    "confidence": str(finding.get("issue_confidence") or "MEDIUM").upper(),
-                    "description": finding.get("issue_text") or "Bandit static analysis security finding.",
-                    "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
-                })
-        except Exception:
-            pass
-
-    # 2. Semgrep if installed (for non-Python or supplemental coverage)
-    semgrep_executable = _find_executable("semgrep")
-    if language_id != "python" and semgrep_executable:
-        try:
-            result = subprocess.run(
-                [
-                    semgrep_executable,
-                    "scan",
-                    "--config=auto",
-                    "--json",
-                    "--no-git-ignore",
-                    "--quiet",
-                    file_path,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            data = json.loads(result.stdout or '{"results": []}')
-            for finding in data.get("results", []):
-                start = finding.get("start") or {}
-                line_no = start.get("line") or 1
-                extra = finding.get("extra") or {}
-                _add_alert({
-                    "scanner": "Semgrep",
-                    "rule_id": finding.get("check_id") or "Semgrep-Finding",
-                    "cwe": _cwe(finding, "Semgrep"),
-                    "line": line_no,
-                    "raw_severity": _severity(finding, "Semgrep"),
-                    "confidence": str(extra.get("confidence") or "MEDIUM").upper(),
-                    "description": extra.get("message") or "Semgrep rule violation.",
-                    "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
-                })
-        except Exception:
-            pass
-
-    # 3. Built-in AuraSAST fast multi-language pattern engine + user-trained dynamic rules
+    # 1. Built-in AuraSAST fast multi-language pattern engine + user-trained dynamic rules
     for finding in _built_in_sast_scan(text, language_id, custom_rules=custom_rules):
         _add_alert(finding)
 
+    # 2. Optional Bandit / Semgrep via ephemeral temp file (deleted immediately)
+    bandit_executable = _find_executable("bandit") if language_id == "python" else None
+    semgrep_executable = _find_executable("semgrep") if language_id != "python" else None
+    if bandit_executable or semgrep_executable:
+        suffix = Path(original_filename or "code.py").suffix or ".txt"
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                tmp.write(content)
+                tmp_path = tmp.name
+            if bandit_executable:
+                result = subprocess.run([bandit_executable, "-r", tmp_path, "-f", "json"], capture_output=True, text=True, timeout=60)
+                data = json.loads(result.stdout or '{"results": []}')
+                for finding in data.get("results", []):
+                    line_no = finding.get("line_number") or 1
+                    _add_alert({
+                        "scanner": "Bandit",
+                        "rule_id": finding.get("test_id") or "Bandit-Finding",
+                        "cwe": _cwe(finding, "Bandit"),
+                        "line": line_no,
+                        "raw_severity": _severity(finding, "Bandit"),
+                        "confidence": str(finding.get("issue_confidence") or "MEDIUM").upper(),
+                        "description": finding.get("issue_text") or "Bandit static analysis security finding.",
+                        "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
+                    })
+            elif semgrep_executable:
+                result = subprocess.run(
+                    [semgrep_executable, "scan", "--config=auto", "--json", "--no-git-ignore", "--quiet", tmp_path],
+                    capture_output=True, text=True, timeout=120,
+                )
+                data = json.loads(result.stdout or '{"results": []}')
+                for finding in data.get("results", []):
+                    start = finding.get("start") or {}
+                    line_no = start.get("line") or 1
+                    extra = finding.get("extra") or {}
+                    _add_alert({
+                        "scanner": "Semgrep",
+                        "rule_id": finding.get("check_id") or "Semgrep-Finding",
+                        "cwe": _cwe(finding, "Semgrep"),
+                        "line": line_no,
+                        "raw_severity": _severity(finding, "Semgrep"),
+                        "confidence": str(extra.get("confidence") or "MEDIUM").upper(),
+                        "description": extra.get("message") or "Semgrep rule violation.",
+                        "code_snippet": (lines[line_no - 1].strip()[:240] if 0 < line_no <= len(lines) else ""),
+                    })
+        except Exception:
+            pass
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+
     alerts.sort(key=lambda a: a["line"])
     return language, alerts, False
+
+
+def scan_file(
+    file_path: str,
+    original_filename: str = "",
+    custom_rules: Optional[List[Any]] = None,
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], bool]:
+    with open(file_path, "rb") as source:
+        content = source.read()
+    return scan_bytes(content, original_filename or file_path, custom_rules=custom_rules)
