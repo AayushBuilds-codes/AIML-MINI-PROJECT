@@ -1,12 +1,10 @@
 fastapi
 uvicorn
 sqlalchemy
-firebase-admin
 pydantic
 python-dotenv
 google-genai
 google-auth
 python-multipart
 pyjwt
-redis
 requests

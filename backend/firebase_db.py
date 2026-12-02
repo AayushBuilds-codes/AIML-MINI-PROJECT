@@ -1,20 +1,24 @@
 # backend/firebase_db.py
-"""Firebase Firestore persistence layer (hydrates in-memory query store and syncs all writes)."""
+"""Lightweight Firebase Firestore REST persistence layer (zero grpcio/firebase-admin bloat)."""
 from __future__ import annotations
 
-import json
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type
 
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2 import service_account
+import requests
 from sqlalchemy import DateTime, event, inspect
 from sqlalchemy.orm import Session
 
 import models
 
 BACKEND_DIR = Path(__file__).resolve().parent
+FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore"
 
 ORDERED_MODELS: List[Type[Any]] = [
     models.User,
@@ -32,7 +36,7 @@ ORDERED_MODELS: List[Type[Any]] = [
     models.CustomSecurityRule,
 ]
 
-_firestore_client = None
+_credentials: Optional[service_account.Credentials] = None
 _firebase_status: Dict[str, Any] = {
     "enabled": False,
     "project_id": os.getenv("FIREBASE_PROJECT_ID", "").strip() or "miniproject22-27521",
@@ -74,68 +78,97 @@ def _find_service_account() -> Optional[Dict[str, Any]]:
     return None
 
 
-def get_firestore_client():
-    global _firestore_client
-    if _firestore_client is not None:
-        return _firestore_client
-
-    sa_dict = _find_service_account()
-    if not sa_dict:
-        return None
+def _get_auth_headers() -> Optional[Dict[str, str]]:
+    global _credentials
+    if _credentials is None:
+        sa_dict = _find_service_account()
+        if not sa_dict:
+            return None
+        try:
+            project_id = (
+                sa_dict.get("project_id")
+                or os.getenv("FIREBASE_PROJECT_ID", "").strip()
+                or "miniproject22-27521"
+            )
+            _firebase_status["project_id"] = project_id
+            _credentials = service_account.Credentials.from_service_account_info(
+                sa_dict, scopes=[FIRESTORE_SCOPE]
+            )
+            _firebase_status["enabled"] = True
+            _firebase_status["error"] = None
+        except Exception as exc:
+            _firebase_status["enabled"] = False
+            _firebase_status["error"] = str(exc).split("\n")[0][:200]
+            return None
 
     try:
-        import firebase_admin
-        from firebase_admin import credentials, firestore
-
-        project_id = (
-            sa_dict.get("project_id")
-            or os.getenv("FIREBASE_PROJECT_ID", "").strip()
-            or "miniproject22-27521"
-        )
-        _firebase_status["project_id"] = project_id
-
-        if not firebase_admin._apps:
-            cred = credentials.Certificate(sa_dict)
-            firebase_admin.initialize_app(cred, {"projectId": project_id})
-
-        _firestore_client = firestore.client()
-        _firebase_status["enabled"] = True
-        _firebase_status["error"] = None
-        return _firestore_client
+        if not _credentials.valid:
+            _credentials.refresh(GoogleAuthRequest())
+        return {"Authorization": f"Bearer {_credentials.token}", "Content-Type": "application/json"}
     except Exception as exc:
-        _firebase_status["enabled"] = False
-        _firebase_status["error"] = str(exc).split("\n")[0][:200]
+        _firebase_status["error"] = f"Firestore token refresh failed: {str(exc)[:160]}"
         return None
+
+
+def _base_docs_path() -> str:
+    return f"projects/{_firebase_status['project_id']}/databases/(default)/documents"
+
+
+def _base_docs_url() -> str:
+    return f"https://firestore.googleapis.com/v1/{_base_docs_path()}"
+
+
+def _to_fs_value(val: Any) -> Dict[str, Any]:
+    if val is None:
+        return {"nullValue": None}
+    if isinstance(val, bool):
+        return {"booleanValue": val}
+    if isinstance(val, int):
+        return {"integerValue": str(val)}
+    if isinstance(val, float):
+        return {"doubleValue": val}
+    if isinstance(val, datetime):
+        if val.tzinfo is None:
+            val = val.replace(tzinfo=timezone.utc)
+        return {"stringValue": val.isoformat()}
+    return {"stringValue": str(val)}
+
+
+def _from_fs_value(v: Dict[str, Any]) -> Any:
+    if "nullValue" in v:
+        return None
+    if "booleanValue" in v:
+        return bool(v["booleanValue"])
+    if "integerValue" in v:
+        return int(v["integerValue"])
+    if "doubleValue" in v:
+        return float(v["doubleValue"])
+    if "stringValue" in v:
+        return v["stringValue"]
+    if "timestampValue" in v:
+        return v["timestampValue"]
+    return None
 
 
 def _pk_col_name(model_cls: Type[Any]) -> str:
     return inspect(model_cls).primary_key[0].name
 
 
-def _serialize_instance(instance: Any) -> Dict[str, Any]:
+def _serialize_instance(instance: Any) -> Dict[str, Dict[str, Any]]:
     mapper = inspect(type(instance))
-    data: Dict[str, Any] = {}
-    for col in mapper.columns:
-        val = getattr(instance, col.name)
-        if isinstance(val, datetime):
-            if val.tzinfo is None:
-                val = val.replace(tzinfo=timezone.utc)
-            data[col.name] = val.isoformat()
-        else:
-            data[col.name] = val
-    return data
+    return {col.name: _to_fs_value(getattr(instance, col.name)) for col in mapper.columns}
 
 
-def _deserialize_row(model_cls: Type[Any], raw: Dict[str, Any]) -> Any:
+def _deserialize_row(model_cls: Type[Any], fields: Dict[str, Dict[str, Any]]) -> Any:
     mapper = inspect(model_cls)
     kwargs: Dict[str, Any] = {}
     for col in mapper.columns:
-        if col.name not in raw:
+        if col.name not in fields:
             continue
-        val = raw[col.name]
+        val = _from_fs_value(fields[col.name])
         if val is not None and isinstance(col.type, DateTime) and isinstance(val, str):
             try:
-                parsed = datetime.fromisoformat(val)
+                parsed = datetime.fromisoformat(val.replace("Z", "+00:00"))
                 if parsed.tzinfo is not None:
                     parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
                 val = parsed
@@ -145,26 +178,53 @@ def _deserialize_row(model_cls: Type[Any], raw: Dict[str, Any]) -> Any:
     return model_cls(**kwargs)
 
 
+def _list_collection_rows(col_name: str, headers: Dict[str, str]) -> List[Dict[str, Dict[str, Any]]]:
+    rows: List[Dict[str, Dict[str, Any]]] = []
+    page_token: Optional[str] = None
+    url = f"{_base_docs_url()}/{col_name}"
+    while True:
+        params: Dict[str, Any] = {"pageSize": 500}
+        if page_token:
+            params["pageToken"] = page_token
+        resp = requests.get(url, headers=headers, params=params, timeout=10)
+        if resp.status_code == 404:
+            return []
+        resp.raise_for_status()
+        payload = resp.json()
+        for doc in payload.get("documents", []):
+            rows.append(doc.get("fields", {}))
+        page_token = payload.get("nextPageToken")
+        if not page_token:
+            break
+    return rows
+
+
 def _register_sync_listeners(session_factory) -> None:
     global _listeners_registered
     if _listeners_registered:
         return
     _listeners_registered = True
 
-    @event.listens_for(session_factory, "before_flush")
-    def _track_pending_changes(session: Session, flush_context, instances):
+    @event.listens_for(session_factory, "after_flush")
+    def _track_pending_changes(session: Session, flush_context):
         if _hydrating:
             return
-        pending = session.info.setdefault("_fs_pending", {"upserts": [], "deletes": []})
+        pending = session.info.setdefault("_fs_pending", {"upserts": {}, "deletes": set()})
         for obj in list(session.new) + list(session.dirty):
-            if type(obj) in ORDERED_MODELS and obj not in pending["upserts"]:
-                pending["upserts"].append(obj)
+            if type(obj) in ORDERED_MODELS:
+                pk_name = _pk_col_name(type(obj))
+                pk_val = getattr(obj, pk_name, None)
+                if pk_val is not None:
+                    key = (obj.__tablename__, str(pk_val))
+                    pending["upserts"][key] = _serialize_instance(obj)
         for obj in list(session.deleted):
             if type(obj) in ORDERED_MODELS:
                 pk_name = _pk_col_name(type(obj))
                 pk_val = getattr(obj, pk_name, None)
                 if pk_val is not None:
-                    pending["deletes"].append((obj.__tablename__, str(pk_val)))
+                    key = (obj.__tablename__, str(pk_val))
+                    pending["upserts"].pop(key, None)
+                    pending["deletes"].add(key)
 
     @event.listens_for(session_factory, "after_commit")
     def _flush_to_firestore(session: Session):
@@ -173,37 +233,36 @@ def _register_sync_listeners(session_factory) -> None:
         pending = session.info.pop("_fs_pending", None)
         if not pending:
             return
-        client = get_firestore_client()
-        if client is None:
+        headers = _get_auth_headers()
+        if not headers:
+            return
+
+        writes: List[Dict[str, Any]] = []
+        base_path = _base_docs_path()
+        for (table_name, pk_val), fields in pending.get("upserts", {}).items():
+            writes.append({
+                "update": {
+                    "name": f"{base_path}/devsecops_{table_name}/{pk_val}",
+                    "fields": fields,
+                }
+            })
+
+        for table_name, doc_id in pending.get("deletes", set()):
+            writes.append({"delete": f"{base_path}/devsecops_{table_name}/{doc_id}"})
+
+        if not writes:
             return
 
         try:
-            batch = client.batch()
-            ops = 0
-            for obj in pending.get("upserts", []):
-                pk_name = _pk_col_name(type(obj))
-                pk_val = getattr(obj, pk_name, None)
-                if pk_val is None:
-                    continue
-                doc_ref = client.collection(f"devsecops_{obj.__tablename__}").document(str(pk_val))
-                batch.set(doc_ref, _serialize_instance(obj))
-                ops += 1
-                if ops >= 400:
-                    batch.commit()
-                    batch = client.batch()
-                    ops = 0
-
-            for table_name, doc_id in pending.get("deletes", []):
-                doc_ref = client.collection(f"devsecops_{table_name}").document(doc_id)
-                batch.delete(doc_ref)
-                ops += 1
-                if ops >= 400:
-                    batch.commit()
-                    batch = client.batch()
-                    ops = 0
-
-            if ops > 0:
-                batch.commit()
+            commit_url = f"{_base_docs_url()}:commit"
+            for i in range(0, len(writes), 400):
+                resp = requests.post(
+                    commit_url,
+                    headers=headers,
+                    json={"writes": writes[i : i + 400]},
+                    timeout=10,
+                )
+                resp.raise_for_status()
         except Exception as exc:
             _firebase_status["error"] = f"Firestore sync error: {str(exc)[:160]}"
 
@@ -215,8 +274,8 @@ def _register_sync_listeners(session_factory) -> None:
 def init_and_hydrate(session_factory) -> Dict[str, Any]:
     global _hydrating
     _register_sync_listeners(session_factory)
-    client = get_firestore_client()
-    if client is None:
+    headers = _get_auth_headers()
+    if not headers:
         return dict(_firebase_status)
 
     _hydrating = True
@@ -226,8 +285,7 @@ def init_and_hydrate(session_factory) -> Dict[str, Any]:
         missing_models = [m for m in ORDERED_MODELS if db.query(m).first() is None]
         if missing_models:
             def _fetch(model_cls: Type[Any]):
-                col_name = f"devsecops_{model_cls.__tablename__}"
-                return model_cls, [doc.to_dict() or {} for doc in client.collection(col_name).stream()]
+                return model_cls, _list_collection_rows(f"devsecops_{model_cls.__tablename__}", headers)
 
             with ThreadPoolExecutor(max_workers=6) as pool:
                 fetched = dict(pool.map(_fetch, missing_models))
@@ -235,8 +293,8 @@ def init_and_hydrate(session_factory) -> Dict[str, Any]:
             for model_cls in missing_models:
                 rows = fetched.get(model_cls, [])
                 if rows:
-                    for data in rows:
-                        db.merge(_deserialize_row(model_cls, data))
+                    for fields in rows:
+                        db.merge(_deserialize_row(model_cls, fields))
                     db.commit()
                 loaded_collections += 1
         _firebase_status["synced_collections"] = loaded_collections
