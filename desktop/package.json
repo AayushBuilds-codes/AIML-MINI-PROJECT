@@ -1,0 +1,40 @@
+{
+  "name": "devsecops-desktop",
+  "version": "1.0.0",
+  "description": "DevSecOps Code Security & Remediation Desktop App",
+  "main": "main.js",
+  "scripts": {
+    "sync-web": "node scripts/copy-web.js",
+    "prestart": "npm run sync-web",
+    "start": "electron .",
+    "pack:win": "npm run sync-web && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "com.devsecops.desktop",
+    "productName": "DevSecOps",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "build/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "DevSecOps-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  }
+}

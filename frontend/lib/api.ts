@@ -14,6 +14,12 @@ import type {
 import { getCurrentFirebaseIdToken, signOutFirebase } from "./firebase";
 
 export function getApiUrl(): string {
+  if (typeof window !== "undefined") {
+    const desktopApi = (window as { __DEVSECOPS_DESKTOP_API__?: string }).__DEVSECOPS_DESKTOP_API__;
+    if (desktopApi && desktopApi.trim()) {
+      return desktopApi.trim().replace(/\/$/, "");
+    }
+  }
   const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
   if (typeof window !== "undefined") {
     const host = window.location.hostname;

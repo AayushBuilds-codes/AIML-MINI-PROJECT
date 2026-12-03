@@ -10,6 +10,9 @@ __pycache__/
 node_modules/
 frontend/node_modules/
 vscode-extension/node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/renderer/
 frontend/.next/
 frontend/out/
 frontend/build/
