@@ -150,15 +150,20 @@ export default function DashboardPage() {
     let active = true;
     (async () => {
       if (typeof window !== "undefined") {
-        const search = window.location.search;
-        if (search.includes("demo=1")) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("demo") === "1") {
+          const stepParam = params.get("step");
+          const validSteps: NavSection[] = ["overview", "queue", "review", "workbench"];
+          const targetStep = validSteps.includes(stepParam as NavSection)
+            ? (stepParam as NavSection)
+            : "overview";
           setDemoState(createInitialDemoState());
           setDemoMode(true);
           setShowWorkspace(true);
-          setActiveSection("overview");
+          setActiveSection(targetStep);
           return;
         }
-        if (search.includes("workspace=1")) {
+        if (params.get("workspace") === "1") {
           setShowWorkspace(true);
         }
       }
@@ -193,13 +198,13 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, [user, demoMode, refreshTelemetry]);
 
-  const handleLaunchSandbox = async () => {
+  const handleLaunchSandbox = async (targetSection: NavSection = "overview") => {
     setLaunchingSandbox(true);
     try {
       setDemoState(createInitialDemoState());
       setDemoMode(true);
       setShowWorkspace(true);
-      setActiveSection("overview");
+      setActiveSection(targetSection);
       pushToast(
         "Guided Demo active",
         "Using isolated sample data only — no sign-in or real user data accessed.",
@@ -652,7 +657,7 @@ export default function DashboardPage() {
       <DevSecOpsLanding
         isAuthenticated={Boolean(user)}
         onOpenWorkspace={() => setShowWorkspace(true)}
-        onLaunchSandbox={handleLaunchSandbox}
+        onLaunchSandbox={(section) => handleLaunchSandbox(section)}
         launching={launchingSandbox}
       />
     );
