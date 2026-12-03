@@ -196,15 +196,8 @@ export default function LoginPage() {
   const handleDemoLogin = async () => {
     setSubmitting(true);
     setFormError(null);
-    try {
-      const res = await api.loginDemo();
-      pushToast("Sample workspace ready", res.user.email, "success");
-      router.replace("/?workspace=1");
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Backend unreachable.");
-    } finally {
-      setSubmitting(false);
-    }
+    pushToast("Opening guided Demo", "Isolated sample workspace (no sign-in required).", "info");
+    router.replace("/?demo=1");
   };
 
   const passwordStrength =

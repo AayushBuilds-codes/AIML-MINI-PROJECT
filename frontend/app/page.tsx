@@ -1,9 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, getStoredToken } from "@/lib/api";
 import { getCurrentFirebaseIdToken } from "@/lib/firebase";
+import {
+  DEMO_SAMPLE_FILES,
+  createInitialDemoState,
+  deriveDemoViews,
+  scanCodeInDemo,
+  triggerClientDownload,
+  type DemoState,
+} from "@/lib/demoWorkspace";
 import type {
   UserProfile,
   QueueItem,
@@ -22,15 +30,15 @@ import { WorkbenchIDE } from "@/components/WorkbenchIDE";
 import { ScanHistoryPanel } from "@/components/ScanHistoryPanel";
 import { AuditConsole } from "@/components/AuditConsole";
 import { SettingsView } from "@/components/SettingsView";
-import { DevSecOpsLogo } from "@/components/BrandIcons";
 
 export default function DashboardPage() {
   const router = useRouter();
   const { pushToast } = useToast();
 
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [booting, setBooting] = useState(true);
   const [showWorkspace, setShowWorkspace] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoState, setDemoState] = useState<DemoState>(() => createInitialDemoState());
   const [launchingSandbox, setLaunchingSandbox] = useState(false);
   const [seedingSamples, setSeedingSamples] = useState(false);
   const [activeSection, setActiveSection] = useState<NavSection>("overview");
@@ -46,11 +54,23 @@ export default function DashboardPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
 
   const [scanning, setScanning] = useState(false);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [fixingAll, setFixingAll] = useState(false);
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [savingDecisionId, setSavingDecisionId] = useState<number | null>(null);
   const refreshInFlightRef = useRef(false);
   const telemetrySeqRef = useRef(0);
+
+  const derivedDemo = useMemo(() => (demoMode ? deriveDemoViews(demoState) : null), [demoMode, demoState]);
+  const effectiveOverview = demoMode && derivedDemo ? derivedDemo.overview : overview;
+  const effectiveActiveScan = demoMode && derivedDemo ? derivedDemo.activeScan : activeScan;
+  const effectiveQueue = demoMode && derivedDemo ? derivedDemo.queue : queue;
+  const effectivePatchesByAlert = demoMode && derivedDemo ? derivedDemo.patchesByAlert : patchesByAlert;
+  const effectiveComparison = demoMode && derivedDemo ? derivedDemo.comparison : comparison;
+  const effectiveScans = demoMode ? demoState.scans : scans;
+  const effectiveAuditLogs = demoMode ? demoState.logs : auditLogs;
+  const effectiveSamples = demoMode ? DEMO_SAMPLE_FILES : samples;
 
   const refreshTelemetry = useCallback(async (force = false) => {
     if (refreshInFlightRef.current && !force) return;
@@ -75,25 +95,42 @@ export default function DashboardPage() {
 
   const loadWorkspaceData = useCallback(
     async (scanId?: number) => {
-      const qData = await api.getQueue(scanId);
-      setActiveScan(qData.scan);
-      const nextQueue = qData.queue || [];
-      setQueue(nextQueue);
-      setPatchesByAlert(
-        Object.fromEntries(
-          nextQueue
-            .filter((item) => item.patch)
-            .map((item) => [item.alert_id, item.patch as PatchResult])
-        )
-      );
+      setLoadingWorkspace(true);
+      setWorkspaceError(null);
+      try {
+        const qData = await api.getQueue(scanId);
+        setActiveScan(qData.scan);
+        const nextQueue = qData.queue || [];
+        setQueue(nextQueue);
+        setPatchesByAlert(
+          Object.fromEntries(
+            nextQueue
+              .filter((item) => item.patch)
+              .map((item) => [item.alert_id, item.patch as PatchResult])
+          )
+        );
 
-      if (qData.scan) {
-        const comp = await api.getComparison(qData.scan.scan_id);
-        setComparison(comp.filename ? comp : null);
-      } else {
-        setComparison(null);
+        let loadedSource = false;
+        if (qData.scan) {
+          const comp = await api.getComparison(qData.scan.scan_id);
+          if (comp.filename && comp.original_code) {
+            setComparison(comp);
+            loadedSource = true;
+          } else {
+            setComparison(null);
+          }
+        } else {
+          setComparison(null);
+        }
+        await refreshTelemetry(true);
+        return loadedSource;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to load scan workspace.";
+        setWorkspaceError(msg);
+        return false;
+      } finally {
+        setLoadingWorkspace(false);
       }
-      await refreshTelemetry(true);
     },
     [refreshTelemetry]
   );
@@ -106,16 +143,24 @@ export default function DashboardPage() {
       setSamples(sampleRes.samples || []);
     } catch {
       setUser(null);
-    } finally {
-      setBooting(false);
     }
   }, [loadWorkspaceData]);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      if (typeof window !== "undefined" && window.location.search.includes("workspace=1")) {
-        setShowWorkspace(true);
+      if (typeof window !== "undefined") {
+        const search = window.location.search;
+        if (search.includes("demo=1")) {
+          setDemoState(createInitialDemoState());
+          setDemoMode(true);
+          setShowWorkspace(true);
+          setActiveSection("overview");
+          return;
+        }
+        if (search.includes("workspace=1")) {
+          setShowWorkspace(true);
+        }
       }
       const token = getStoredToken();
       if (token) {
@@ -132,7 +177,6 @@ export default function DashboardPage() {
           // ignore silent restore failure
         }
       }
-      if (active) setBooting(false);
     })();
     return () => {
       active = false;
@@ -140,31 +184,89 @@ export default function DashboardPage() {
   }, [initAuthenticatedSession]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || demoMode) return;
     const timer = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         void refreshTelemetry();
       }
     }, 45_000);
     return () => clearInterval(timer);
-  }, [user, refreshTelemetry]);
+  }, [user, demoMode, refreshTelemetry]);
 
   const handleLaunchSandbox = async () => {
     setLaunchingSandbox(true);
     try {
-      const res = await api.loginDemo();
-      setUser(res.user);
-      await initAuthenticatedSession();
+      setDemoState(createInitialDemoState());
+      setDemoMode(true);
       setShowWorkspace(true);
-      pushToast("Sample workspace ready", "Connected to DevSecOps backend.", "success");
-    } catch (err) {
-      pushToast("Backend unreachable", err instanceof Error ? err.message : "Error", "error");
+      setActiveSection("overview");
+      pushToast(
+        "Guided Demo active",
+        "Using isolated sample data only — no sign-in or real user data accessed.",
+        "info"
+      );
     } finally {
       setLaunchingSandbox(false);
     }
   };
 
+  const handleExitDemo = () => {
+    setDemoMode(false);
+    setShowWorkspace(Boolean(user));
+    setActiveSection("overview");
+    if (typeof window !== "undefined" && window.location.search.includes("demo=1")) {
+      router.replace("/");
+    }
+  };
+
+  const handleExportActive = () => {
+    const scan = effectiveActiveScan;
+    const comp = effectiveComparison;
+    if (!scan) {
+      pushToast("Nothing to export", "Select or scan a file first.", "warning");
+      return;
+    }
+    const content =
+      comp?.fixed_code ||
+      effectiveQueue
+        .map((q) => {
+          const patch = effectivePatchesByAlert[q.alert_id];
+          return `// ${q.rule_id} (${q.cwe}) line ${q.line}\n${patch?.diff || q.code_snippet || ""}`;
+        })
+        .join("\n\n") ||
+      "// Clean scan";
+    const extIdx = scan.filename.lastIndexOf(".");
+    const outName =
+      extIdx > 0
+        ? `${scan.filename.slice(0, extIdx)}.hardened${scan.filename.slice(extIdx)}`
+        : `${scan.filename}.hardened`;
+    triggerClientDownload(outName, content);
+    if (demoMode) {
+      setDemoState((prev) => ({
+        ...prev,
+        logs: [
+          {
+            log_id: Date.now(),
+            scan_id: scan.scan_id,
+            action: "DEMO_EXPORTED",
+            category: "DEMO",
+            details: `Exported patched sample file ${outName}.`,
+            created_at: new Date().toISOString(),
+          },
+          ...prev.logs,
+        ],
+        steps: { ...prev.steps, export: true },
+      }));
+    }
+    pushToast("Downloaded hardened source", `${outName} saved locally.`, "success");
+  };
+
   const handleSeedSamples = async () => {
+    if (demoMode) {
+      setDemoState(createInitialDemoState());
+      pushToast("Sample repositories reset", "Loaded isolated demo samples.", "success");
+      return;
+    }
     setSeedingSamples(true);
     try {
       const res = await api.seedSampleWorkspace();
@@ -182,6 +284,22 @@ export default function DashboardPage() {
   };
 
   const handleUploadFile = async (file: File) => {
+    if (demoMode) {
+      setScanning(true);
+      try {
+        const text = await file.text();
+        const { nextState, alertsFound } = scanCodeInDemo(demoState, file.name, text);
+        setDemoState(nextState);
+        pushToast(
+          `Demo scanned ${file.name}`,
+          `${alertsFound} sample alerts detected locally (client-side only).`,
+          alertsFound > 0 ? "warning" : "success"
+        );
+      } finally {
+        setScanning(false);
+      }
+      return;
+    }
     setScanning(true);
     try {
       const res = await api.uploadScan(file);
@@ -199,6 +317,21 @@ export default function DashboardPage() {
   };
 
   const handleScanSnippet = async (filename: string, code: string) => {
+    if (demoMode) {
+      setScanning(true);
+      try {
+        const { nextState, alertsFound } = scanCodeInDemo(demoState, filename, code);
+        setDemoState(nextState);
+        pushToast(
+          `Demo scanned ${filename}`,
+          `${alertsFound} sample alerts detected locally.`,
+          alertsFound > 0 ? "info" : "success"
+        );
+      } finally {
+        setScanning(false);
+      }
+      return;
+    }
     setScanning(true);
     try {
       const res = await api.scanSnippet(filename, code);
@@ -216,6 +349,25 @@ export default function DashboardPage() {
   };
 
   const handleFixWithAI = async (alertId: number, force = false) => {
+    if (demoMode) {
+      setDemoState((prev) => ({
+        ...prev,
+        steps: { ...prev.steps, review: true },
+        logs: [
+          {
+            log_id: Date.now(),
+            scan_id: effectiveActiveScan?.scan_id ?? null,
+            action: "DEMO_PATCH_REVIEWED",
+            category: "DEMO",
+            details: `Prepared rule-based demo fix for alert #${alertId}.`,
+            created_at: new Date().toISOString(),
+          },
+          ...prev.logs,
+        ],
+      }));
+      pushToast("Demo patch ready", "Rule-based sample patch validated (PASS).", "success");
+      return;
+    }
     setLoadingId(alertId);
     try {
       const gen = await api.generatePatch(alertId, force);
@@ -232,7 +384,11 @@ export default function DashboardPage() {
         },
       }));
       await refreshTelemetry(true);
-      pushToast("Patch ready", `${gen.generation_method || "AI"} · ${val.lint_result}`, "success");
+      const methodLabel =
+        gen.generation_method === "Google_Gemini_AI"
+          ? "AI-generated (Gemini)"
+          : "Rule-based fallback fix";
+      pushToast("Patch ready", `${methodLabel} · ${val.lint_result || "PENDING"}`, "success");
     } catch (err) {
       pushToast("Patch generation failed", err instanceof Error ? err.message : "Error", "error");
     } finally {
@@ -241,6 +397,32 @@ export default function DashboardPage() {
   };
 
   const handleCustomPatch = async (alertId: number, replacementCode: string) => {
+    if (demoMode) {
+      const target = demoState.findings.find((f) => f.alert_id === alertId);
+      if (!target) return;
+      const oldLine = target.code_snippet || "";
+      setDemoState((prev) => ({
+        ...prev,
+        findings: prev.findings.map((f) =>
+          f.alert_id === alertId
+            ? {
+                ...f,
+                patch: {
+                  patch_id: f.patch?.patch_id || Date.now(),
+                  diff: `- ${oldLine}\n+ ${replacementCode}`,
+                  status: "Validated_Ready_For_Review",
+                  generation_method: "Analyst_Custom_Edit",
+                  explanation: "Edited interactively in Demo mode.",
+                  lint_result: "PASS",
+                },
+              }
+            : f
+        ),
+        steps: { ...prev.steps, review: true },
+      }));
+      pushToast("Demo custom patch saved", "Marked Validated_Ready_For_Review in demo state.", "success");
+      return;
+    }
     try {
       const res = await api.applyCustomPatch(alertId, replacementCode);
       setPatchesByAlert((prev) => ({ ...prev, [alertId]: res.patch }));
@@ -251,7 +433,60 @@ export default function DashboardPage() {
     }
   };
 
+  const applyDiffToBuffer = (source: string, diff?: string): string => {
+    if (!diff) return source;
+    const lines = diff.split(/\r?\n/);
+    const minus = lines.find((l) => l.startsWith("- "))?.slice(2);
+    const plus = lines.find((l) => l.startsWith("+ "))?.slice(2);
+    if (minus && plus !== undefined && source.includes(minus)) {
+      return source.replace(minus, plus);
+    }
+    return source;
+  };
+
   const handleFixAll = async () => {
+    if (demoMode && effectiveActiveScan) {
+      const scanId = effectiveActiveScan.scan_id;
+      setDemoState((prev) => {
+        let updatedCode = prev.sourceByScan[scanId]?.fixed || prev.sourceByScan[scanId]?.original || "";
+        const nextFindings = prev.findings.map((f) => {
+          if (f.scan_id !== scanId || !f.patch) return f;
+          updatedCode = applyDiffToBuffer(updatedCode, f.patch.diff);
+          return { ...f, patch: { ...f.patch, status: "Approved_By_Human" } };
+        });
+        const fixedTotal = nextFindings.filter(
+          (f) => f.scan_id === scanId && f.patch?.status === "Approved_By_Human"
+        ).length;
+        return {
+          ...prev,
+          findings: nextFindings,
+          sourceByScan: {
+            ...prev.sourceByScan,
+            [scanId]: {
+              original: prev.sourceByScan[scanId]?.original || "",
+              fixed: updatedCode,
+            },
+          },
+          scans: prev.scans.map((s) =>
+            s.scan_id === scanId ? { ...s, fixed_count: fixedTotal, security_score: 100 } : s
+          ),
+          logs: [
+            {
+              log_id: Date.now(),
+              scan_id: scanId,
+              action: "DEMO_FIX_ALL_APPROVED",
+              category: "DEMO",
+              details: `Applied all validated demo fixes for ${effectiveActiveScan.filename}.`,
+              created_at: new Date().toISOString(),
+            },
+            ...prev.logs,
+          ],
+          steps: { ...prev.steps, review: true, approve: true },
+        };
+      });
+      pushToast("Demo fixes applied", "All validated sample patches applied locally.", "success");
+      return;
+    }
     if (!activeScan) return;
     setFixingAll(true);
     try {
@@ -271,6 +506,71 @@ export default function DashboardPage() {
   };
 
   const handleDecision = async (alertId: number, decision: "approve" | "reject", explicitPatchId?: number) => {
+    if (demoMode) {
+      setSavingDecisionId(alertId);
+      try {
+        const nextStatus = decision === "approve" ? "Approved_By_Human" : "Rejected_By_Human";
+        setDemoState((prev) => {
+          const target = prev.findings.find((f) => f.alert_id === alertId);
+          const scanId = target?.scan_id;
+          let updatedFixed = scanId ? prev.sourceByScan[scanId]?.fixed || "" : "";
+          if (decision === "approve" && target?.patch?.diff) {
+            updatedFixed = applyDiffToBuffer(updatedFixed, target.patch.diff);
+          }
+          const nextFindings = prev.findings.map((f) =>
+            f.alert_id === alertId && f.patch
+              ? { ...f, patch: { ...f.patch, status: nextStatus } }
+              : f
+          );
+          const nextScans = prev.scans.map((s) => {
+            if (s.scan_id !== scanId) return s;
+            const scanF = nextFindings.filter((f) => f.scan_id === s.scan_id);
+            const fixedC = scanF.filter((f) => f.patch?.status === "Approved_By_Human").length;
+            const remaining = scanF.filter(
+              (f) => f.patch?.status !== "Approved_By_Human" && f.patch?.status !== "Rejected_By_Human"
+            ).length;
+            const score = remaining === 0 ? 100 : Math.min(100, Math.round(100 - remaining * 12));
+            return { ...s, fixed_count: fixedC, security_score: score };
+          });
+          return {
+            ...prev,
+            findings: nextFindings,
+            scans: nextScans,
+            sourceByScan:
+              scanId && prev.sourceByScan[scanId]
+                ? {
+                    ...prev.sourceByScan,
+                    [scanId]: { ...prev.sourceByScan[scanId], fixed: updatedFixed },
+                  }
+                : prev.sourceByScan,
+            logs: [
+              {
+                log_id: Date.now(),
+                scan_id: scanId ?? null,
+                action: decision === "approve" ? "DEMO_PATCH_APPROVED" : "DEMO_PATCH_REJECTED",
+                category: "DEMO",
+                details: `${decision === "approve" ? "Approved" : "Rejected"} demo alert #${alertId}.`,
+                created_at: new Date().toISOString(),
+              },
+              ...prev.logs,
+            ],
+            steps: {
+              ...prev.steps,
+              review: true,
+              approve: decision === "approve" ? true : prev.steps.approve,
+            },
+          };
+        });
+        pushToast(
+          decision === "approve" ? "Demo patch applied" : "Demo patch rejected",
+          "Updated in isolated sample workspace.",
+          "success"
+        );
+      } finally {
+        setSavingDecisionId(null);
+      }
+      return;
+    }
     const patchId = explicitPatchId ?? patchesByAlert[alertId]?.patch_id;
     if (!patchId) return;
     setSavingDecisionId(alertId);
@@ -294,6 +594,19 @@ export default function DashboardPage() {
   };
 
   const handleDeleteScan = async (scanId: number) => {
+    if (demoMode) {
+      setDemoState((prev) => {
+        const nextScans = prev.scans.filter((s) => s.scan_id !== scanId);
+        return {
+          ...prev,
+          scans: nextScans,
+          findings: prev.findings.filter((f) => f.scan_id !== scanId),
+          activeScanId: prev.activeScanId === scanId ? nextScans[0]?.scan_id || 0 : prev.activeScanId,
+        };
+      });
+      pushToast("Demo scan removed", "Removed from local session only.", "info");
+      return;
+    }
     try {
       await api.deleteScan(scanId);
       await loadWorkspaceData(scanId === activeScan?.scan_id ? undefined : activeScan?.scan_id);
@@ -304,11 +617,23 @@ export default function DashboardPage() {
   };
 
   const handleSelectScan = async (scanId: number) => {
-    try {
-      await api.activateScan(scanId);
-      await loadWorkspaceData(scanId);
+    if (demoMode) {
+      setDemoState((prev) => ({
+        ...prev,
+        activeScanId: scanId,
+        steps: { ...prev.steps, scan: true },
+      }));
       setActiveSection("workbench");
-      pushToast("Scan loaded", "Ready in scanner.", "success");
+      pushToast("Demo scan loaded", "Sample code ready in Scanner.", "success");
+      return;
+    }
+    try {
+      setActiveSection("workbench");
+      await api.activateScan(scanId);
+      const loadedSource = await loadWorkspaceData(scanId);
+      if (loadedSource) {
+        pushToast("Scan loaded", "Source code ready in Scanner.", "success");
+      }
     } catch (err) {
       pushToast("Load failed", err instanceof Error ? err.message : "Error", "error");
     }
@@ -322,18 +647,7 @@ export default function DashboardPage() {
     router.replace("/");
   };
 
-  if (booting) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[var(--background)]">
-        <div className="flex items-center gap-2.5 font-mono text-xs text-[var(--muted-foreground)]">
-          <DevSecOpsLogo className="h-5 w-5 animate-pulse" />
-          Loading...
-        </div>
-      </main>
-    );
-  }
-
-  if (!showWorkspace || !user) {
+  if (!showWorkspace || (!user && !demoMode)) {
     return (
       <DevSecOpsLanding
         isAuthenticated={Boolean(user)}
@@ -344,7 +658,9 @@ export default function DashboardPage() {
     );
   }
 
-  const fixedCount = queue.filter((q) => patchesByAlert[q.alert_id]?.status === "Approved_By_Human").length;
+  const fixedCount = effectiveQueue.filter(
+    (q) => effectivePatchesByAlert[q.alert_id]?.status === "Approved_By_Human"
+  ).length;
   const commands = [
     { id: "nav-ov", label: "Overview", hint: "Workspace", run: () => setActiveSection("overview") },
     { id: "nav-q", label: "Alerts", hint: "Workspace", run: () => setActiveSection("queue") },
@@ -352,14 +668,16 @@ export default function DashboardPage() {
     { id: "nav-wb", label: "Scanner", hint: "Tool", run: () => setActiveSection("workbench") },
     { id: "nav-hist", label: "History", hint: "Tool", run: () => setActiveSection("history") },
     { id: "nav-audit", label: "Audit", hint: "Tool", run: () => setActiveSection("console") },
-    { id: "nav-set", label: "Settings", hint: "Config", run: () => setActiveSection("settings") },
+    ...(!demoMode && user
+      ? [{ id: "nav-set", label: "Settings", hint: "Config", run: () => setActiveSection("settings") }]
+      : []),
     {
       id: "open-ai",
       label: "AI Guide",
       hint: "Help",
       run: () => window.dispatchEvent(new CustomEvent("aura:open-assistant")),
     },
-    ...samples.map((s) => ({
+    ...effectiveSamples.map((s) => ({
       id: `sample-${s.filename}`,
       label: `Scan Sample: ${s.filename}`,
       hint: s.language,
@@ -368,9 +686,10 @@ export default function DashboardPage() {
         void handleScanSnippet(s.filename, s.code);
       },
     })),
-    ...(activeScan
+    ...(effectiveActiveScan
       ? [
           { id: "fix-all", label: "Fix All", hint: "Patch", run: () => void handleFixAll() },
+          { id: "export-active", label: "Export Patched Source", hint: "Download", run: handleExportActive },
         ]
       : []),
   ];
@@ -380,83 +699,183 @@ export default function DashboardPage() {
   return (
     <AppShell
       user={user}
-      activeSection={isSignalView || user ? activeSection : "overview"}
+      demoMode={demoMode}
+      activeSection={isSignalView || user || demoMode ? activeSection : "overview"}
       onSectionChange={(sec) => {
-        if (!user && sec !== "overview" && sec !== "queue" && sec !== "review") {
+        if (demoMode && sec === "settings") {
+          pushToast("Sign in for Settings", "Account settings are disabled in Demo mode.", "info");
+          return;
+        }
+        if (!user && !demoMode && sec !== "overview" && sec !== "queue" && sec !== "review") {
           router.push("/login");
           return;
         }
         setActiveSection(sec);
       }}
-      activeScan={activeScan}
-      repositories={overview?.repositories || []}
-      duplicatesGrouped={overview?.summary.duplicates_grouped ?? 0}
-      waitingForReview={overview?.summary.waiting_for_review ?? 0}
-      alertsCount={queue.length}
+      activeScan={effectiveActiveScan}
+      repositories={effectiveOverview?.repositories || []}
+      duplicatesGrouped={effectiveOverview?.summary.duplicates_grouped ?? 0}
+      waitingForReview={effectiveOverview?.summary.waiting_for_review ?? 0}
+      alertsCount={effectiveQueue.length}
       fixedCount={fixedCount}
-      scansCount={scans.length}
-      auditLogs={auditLogs}
+      scansCount={effectiveScans.length}
+      auditLogs={effectiveAuditLogs}
       onFixAll={handleFixAll}
+      onExportActive={handleExportActive}
       fixingAll={fixingAll}
       onLogout={user ? handleLogout : undefined}
-      onGoHome={() => setShowWorkspace(false)}
+      onExitDemo={demoMode ? handleExitDemo : undefined}
+      onGoHome={() => {
+        setShowWorkspace(false);
+        if (demoMode) setDemoMode(false);
+      }}
       onSelectRepository={(scanId) => void handleSelectScan(scanId)}
       commands={commands}
     >
+      {demoMode && (
+        <div
+          role="region"
+          aria-label="Guided demo workflow"
+          className="mb-4 rounded-xl border border-blue-500/30 bg-blue-50/70 p-3.5 text-sm text-[var(--foreground)] dark:bg-blue-950/25"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center rounded-md bg-[var(--primary)] px-2 py-0.5 text-xs font-semibold text-white">
+                Guided Demo · Sample Data Only
+              </span>
+              <span className="ml-2 text-xs text-[var(--muted-foreground)]">
+                Isolated client-side workspace — never touches real user accounts or backend data.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveSection("workbench")}
+                className={`rounded-md border px-2.5 py-1 font-medium transition ${
+                  demoState.steps.scan
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"
+                }`}
+              >
+                {demoState.steps.scan ? "✓ " : "1. "}Scan
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("review")}
+                className={`rounded-md border px-2.5 py-1 font-medium transition ${
+                  demoState.steps.review
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"
+                }`}
+              >
+                {demoState.steps.review ? "✓ " : "2. "}Review Diff
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("review")}
+                className={`rounded-md border px-2.5 py-1 font-medium transition ${
+                  demoState.steps.approve
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]"
+                }`}
+              >
+                {demoState.steps.approve ? "✓ " : "3. "}Approve Patch
+              </button>
+              <button
+                type="button"
+                onClick={handleExportActive}
+                className={`rounded-md border px-2.5 py-1 font-medium transition ${
+                  demoState.steps.export
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-blue-600/40 bg-blue-600/10 text-blue-700 hover:bg-blue-600/20 dark:text-blue-300"
+                }`}
+              >
+                {demoState.steps.export ? "✓ " : "4. "}Export
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isSignalView && (
         <SignalSiftWorkspace
           mode={activeSection}
-          overview={overview}
-          isAuthenticated={true}
+          overview={effectiveOverview}
+          isAuthenticated={Boolean(user || demoMode)}
+          demoMode={demoMode}
+          loadingWorkspace={!demoMode && loadingWorkspace}
+          workspaceError={!demoMode ? workspaceError : null}
           loadingAlertId={loadingId}
           savingDecisionId={savingDecisionId}
           seedingSamples={seedingSamples}
           launchingSample={launchingSandbox}
           onSelectView={(v) => setActiveSection(v)}
-          onGenerateAndValidate={(alertId) => handleFixWithAI(alertId, false)}
+          onSelectScan={(scanId) => void handleSelectScan(scanId)}
+          onRetryWorkspace={() => loadWorkspaceData(activeScan?.scan_id).then(() => undefined)}
+          onGenerateAndValidate={(alertId) => {
+            if (demoMode) {
+              setDemoState((prev) => ({ ...prev, steps: { ...prev.steps, review: true } }));
+            }
+            return handleFixWithAI(alertId, false);
+          }}
           onDecision={(alertId, patchId, decision) => handleDecision(alertId, decision, patchId)}
           onSeedSamples={handleSeedSamples}
           onLaunchSample={handleLaunchSandbox}
+          onExportActive={handleExportActive}
         />
       )}
 
       {!isSignalView && (
-        <div className="dark-workbench rounded-lg border border-[var(--border)] bg-[#0b1120] p-4 text-slate-200">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-[var(--foreground)]">
           {activeSection === "workbench" && (
             <WorkbenchIDE
-              scan={activeScan}
-              queue={queue}
-              patchesByAlert={patchesByAlert}
-              comparison={comparison}
-              samples={samples}
-              scanning={scanning}
+              scan={effectiveActiveScan}
+              queue={effectiveQueue}
+              patchesByAlert={effectivePatchesByAlert}
+              comparison={effectiveComparison}
+              samples={effectiveSamples}
+              scanning={scanning || (!demoMode && loadingWorkspace)}
               fixingAll={fixingAll}
               loadingId={loadingId}
               savingDecisionId={savingDecisionId}
+              loadError={!demoMode ? workspaceError : null}
+              onRetryLoad={() => loadWorkspaceData(activeScan?.scan_id).then(() => undefined)}
               onUploadFile={handleUploadFile}
               onScanSnippet={handleScanSnippet}
               onFixWithAI={handleFixWithAI}
               onFixAll={handleFixAll}
               onDecision={(alertId, decision) => handleDecision(alertId, decision)}
               onCustomPatch={handleCustomPatch}
-              onDeleteScan={() => (activeScan ? handleDeleteScan(activeScan.scan_id) : Promise.resolve())}
+              onDeleteScan={() =>
+                effectiveActiveScan ? handleDeleteScan(effectiveActiveScan.scan_id) : Promise.resolve()
+              }
+              onExportActive={handleExportActive}
             />
           )}
 
           {activeSection === "history" && (
             <ScanHistoryPanel
-              scans={scans}
-              activeScanId={activeScan?.scan_id}
+              scans={effectiveScans}
+              activeScanId={effectiveActiveScan?.scan_id}
               onSelectScan={handleSelectScan}
               onDeleteScan={handleDeleteScan}
             />
           )}
 
           {activeSection === "console" && (
-            <AuditConsole logs={auditLogs} onRefresh={refreshTelemetry} />
+            <AuditConsole
+              logs={effectiveAuditLogs}
+              onRefresh={
+                demoMode
+                  ? async () => {
+                      pushToast("Demo logs synced", "Showing client-side demo audit trail.", "info");
+                    }
+                  : refreshTelemetry
+              }
+            />
           )}
 
-          {activeSection === "settings" && (
+          {activeSection === "settings" && user && (
             <SettingsView user={user} onUserUpdated={setUser} />
           )}
         </div>

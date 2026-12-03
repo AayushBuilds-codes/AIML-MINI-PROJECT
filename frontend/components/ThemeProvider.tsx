@@ -57,55 +57,25 @@ export function useTheme() {
 }
 
 export function ThemeToggle({ compact = false }: { compact?: boolean }) {
-  const { theme, setTheme } = useTheme();
-
-  if (compact) {
-    return (
-      <button
-        type="button"
-        onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-        aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
-        title={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
-        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)]"
-      >
-        {theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-        <span>{theme === "light" ? "Dark" : "Light"}</span>
-      </button>
-    );
-  }
+  const { theme, toggleTheme } = useTheme();
+  const nextMode = theme === "light" ? "dark" : "light";
+  const label = `Switch to ${nextMode} mode`;
 
   return (
-    <div
-      role="group"
-      aria-label="Color theme"
-      className="inline-flex items-center rounded-md border border-[var(--border)] bg-[var(--muted)] p-0.5"
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={label}
+      title={label}
+      className={`inline-flex items-center justify-center rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] transition hover:bg-[var(--hover-bg)] ${
+        compact ? "h-8 w-8" : "h-9 w-9"
+      }`}
     >
-      <button
-        type="button"
-        aria-pressed={theme === "light"}
-        onClick={() => setTheme("light")}
-        className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition ${
-          theme === "light"
-            ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
-            : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-        }`}
-      >
-        <Sun className="h-3 w-3" />
-        Light
-      </button>
-      <button
-        type="button"
-        aria-pressed={theme === "dark"}
-        onClick={() => setTheme("dark")}
-        className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium transition ${
-          theme === "dark"
-            ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
-            : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-        }`}
-      >
-        <Moon className="h-3 w-3" />
-        Dark
-      </button>
-    </div>
+      {theme === "light" ? (
+        <Moon className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Sun className="h-4 w-4" aria-hidden="true" />
+      )}
+    </button>
   );
 }

@@ -19,9 +19,48 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "DevSecOps | Security overview",
+  metadataBase: new URL("https://miniproject22-27521.firebaseapp.com"),
+  title: {
+    default: "DevSecOps | Code Security Scanning & Patch Review",
+    template: "%s | DevSecOps",
+  },
   description:
-    "Signal deduplication, prioritized security alert queue, AI-assisted patch review, and Firebase-authenticated DevSecOps workspace.",
+    "Scan your code, group duplicate alerts, review syntax-checked security patches side by side, and export to VS Code.",
+  keywords: [
+    "DevSecOps",
+    "SAST",
+    "code security scanner",
+    "patch review",
+    "vulnerability triage",
+    "SARIF",
+  ],
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    type: "website",
+    url: "/",
+    siteName: "DevSecOps",
+    title: "DevSecOps — Fewer alerts. Faster fixes.",
+    description:
+      "Scan your code, group duplicate alerts, and review suggested security fixes before applying them.",
+    images: [
+      {
+        url: "/icons/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "DevSecOps logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "DevSecOps — Fewer alerts. Faster fixes.",
+    description:
+      "Scan your code, group duplicate alerts, and review suggested security fixes before applying them.",
+    images: ["/icons/icon-512.png"],
+  },
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -54,7 +93,7 @@ export default function RootLayout({
     >
       <body
         suppressHydrationWarning
-        className="relative min-h-full flex flex-col bg-[var(--background)] text-[var(--foreground)] selection:bg-teal-500/20"
+        className="relative min-h-full flex flex-col bg-[var(--background)] text-sm text-[var(--foreground)] selection:bg-blue-500/20"
       >
         <ThemeProvider>
           <ToastProvider>
