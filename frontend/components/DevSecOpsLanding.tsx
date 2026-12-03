@@ -353,9 +353,24 @@ export function DevSecOpsLanding({
                 </ul>
               </div>
 
-              {/* Right Column: Real Before-and-After Code Patch Preview */}
+              {/* Right Column: Real Before-and-After Code Patch Preview framed on silicon backdrop */}
               <div className="min-w-0 lg:col-span-6">
-                <div className="surface-panel min-w-0 overflow-hidden rounded-lg">
+                <div className="relative min-w-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[#070d1b] p-2 shadow-sm sm:p-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/security-engine-bg.webp"
+                    alt=""
+                    aria-hidden="true"
+                    width={1024}
+                    height={682}
+                    decoding="async"
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#070d1b]/80 via-[#0a1328]/65 to-blue-950/60"
+                  />
+                  <div className="surface-panel relative z-10 min-w-0 overflow-hidden rounded-lg shadow-lg">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--muted)] px-3.5 py-2.5">
                     <div className="flex min-w-0 items-center gap-2">
                       <FileCode2 className="h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden="true" />
@@ -419,6 +434,7 @@ export function DevSecOpsLanding({
                         </div>
                       );
                     })}
+                  </div>
                   </div>
                 </div>
               </div>
@@ -520,36 +536,56 @@ export function DevSecOpsLanding({
           </div>
         </section>
 
-        {/* Bottom CTA */}
+        {/* Bottom Architectural Showcase CTA */}
         <section className="mx-auto w-full max-w-6xl px-4 pt-4 pb-10 sm:px-6">
-          <div className="surface-panel flex flex-wrap items-center justify-between gap-6 rounded-lg p-6">
-            <div className="max-w-xl">
-              <h2 className="text-lg font-semibold text-[var(--foreground)] sm:text-xl">
-                Ready to scan your repository?
-              </h2>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                Sign in with Google or Email to save scans to your account, or explore the local sample workflow without signing in.
-              </p>
-            </div>
+          <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#070d1b] p-6 shadow-md sm:p-8">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/security-engine-bg.webp"
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              width={1024}
+              height={682}
+              decoding="async"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-70"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070d1b]/95 via-[#091224]/88 to-[#0b1730]/55"
+            />
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-6">
+              <div className="max-w-xl">
+                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-blue-300">
+                  Static Engine · Isolated Review
+                </p>
+                <h2 className="mt-1 text-xl font-semibold text-white sm:text-2xl">
+                  Ready to scan your repository?
+                </h2>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                  Sign in with Google or Email to save scans to your account, or explore the local sample workflow without signing in.
+                </p>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/login"
-                className="aura-btn-primary inline-flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium"
-              >
-                <Lock className="h-4 w-4" aria-hidden="true" />
-                Get started free
-              </Link>
-              <Link
-                href="/?demo=1"
-                onClick={(e) => {
-                  e.preventDefault();
-                  void onLaunchSandbox("overview");
-                }}
-                className="rounded-md border border-[var(--border)] bg-[var(--card)] px-4 py-2.5 text-sm font-medium text-[var(--foreground)] transition hover:border-[var(--primary)] hover:bg-[var(--hover-bg)]"
-              >
-                {launching ? "Opening Demo..." : "Try Demo"}
-              </Link>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href="/login"
+                  className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500"
+                >
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                  Get started free
+                </Link>
+                <Link
+                  href="/?demo=1"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void onLaunchSandbox("overview");
+                  }}
+                  className="rounded-md border border-white/25 bg-slate-900/75 px-4 py-2.5 text-sm font-medium text-white backdrop-blur-xs transition hover:border-blue-400 hover:bg-slate-800/85"
+                >
+                  {launching ? "Opening Demo..." : "Try Demo"}
+                </Link>
+              </div>
             </div>
           </div>
         </section>
