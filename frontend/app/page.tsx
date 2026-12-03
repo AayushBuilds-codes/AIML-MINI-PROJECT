@@ -50,16 +50,19 @@ export default function DashboardPage() {
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [savingDecisionId, setSavingDecisionId] = useState<number | null>(null);
   const refreshInFlightRef = useRef(false);
+  const telemetrySeqRef = useRef(0);
 
-  const refreshTelemetry = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
+  const refreshTelemetry = useCallback(async (force = false) => {
+    if (refreshInFlightRef.current && !force) return;
     refreshInFlightRef.current = true;
+    const seq = ++telemetrySeqRef.current;
     try {
       const [overviewRes, scansRes, logsRes] = await Promise.all([
         api.getWorkspaceOverview(),
         api.listScans(),
         api.getAuditLogs(40),
       ]);
+      if (seq !== telemetrySeqRef.current) return;
       setOverview(overviewRes);
       setScans(scansRes.scans);
       setAuditLogs(logsRes.logs);
@@ -90,7 +93,7 @@ export default function DashboardPage() {
       } else {
         setComparison(null);
       }
-      await refreshTelemetry();
+      await refreshTelemetry(true);
     },
     [refreshTelemetry]
   );
@@ -228,7 +231,7 @@ export default function DashboardPage() {
           status: val.final_status || "Validated_Ready_For_Review",
         },
       }));
-      await refreshTelemetry();
+      await refreshTelemetry(true);
       pushToast("Patch ready", `${gen.generation_method || "AI"} · ${val.lint_result}`, "success");
     } catch (err) {
       pushToast("Patch generation failed", err instanceof Error ? err.message : "Error", "error");
@@ -241,7 +244,7 @@ export default function DashboardPage() {
     try {
       const res = await api.applyCustomPatch(alertId, replacementCode);
       setPatchesByAlert((prev) => ({ ...prev, [alertId]: res.patch }));
-      await refreshTelemetry();
+      await refreshTelemetry(true);
       pushToast("Custom patch saved", `Sandbox: ${res.patch.lint_result}`, "success");
     } catch (err) {
       pushToast("Custom patch error", err instanceof Error ? err.message : "Error", "error");
