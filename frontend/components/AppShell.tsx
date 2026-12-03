@@ -31,6 +31,7 @@ import { api } from "@/lib/api";
 import { formatIndiaTime } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeProvider";
 import { DevSecOpsLogo } from "@/components/BrandIcons";
+import { InstallAppButton } from "@/components/PwaRegistrar";
 
 export type NavSection =
   | "overview"
@@ -445,6 +446,7 @@ export function AppShell({
           </div>
 
           <div className="relative flex items-center gap-2">
+            <InstallAppButton compact />
             <ThemeToggle />
 
             {user && (

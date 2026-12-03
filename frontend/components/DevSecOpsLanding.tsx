@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Bot,
   CheckCircle2,
-  Download,
   FileCode2,
   GitPullRequestDraft,
   Layers,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ThemeProvider";
 import { DevSecOpsLogo, VsCodeIcon } from "@/components/BrandIcons";
+import { InstallAppButton } from "@/components/PwaRegistrar";
 
 type DevSecOpsLandingProps = {
   isAuthenticated?: boolean;
@@ -115,32 +115,7 @@ export function DevSecOpsLanding({
 }: DevSecOpsLandingProps) {
   const [sampleId, setSampleId] = useState("python");
   const [previewMode, setPreviewMode] = useState<"findings" | "patch">("patch");
-  const [canInstallApp, setCanInstallApp] = useState(false);
   const activeSample = INTERACTIVE_SAMPLES.find((s) => s.id === sampleId) || INTERACTIVE_SAMPLES[0];
-
-  useEffect(() => {
-    const syncInstall = () => setCanInstallApp(Boolean(window.__devsecopsInstallPrompt));
-    const timer = setTimeout(syncInstall, 0);
-    const onInstalled = () => setCanInstallApp(false);
-    window.addEventListener("devsecops:installable", syncInstall);
-    window.addEventListener("devsecops:installed", onInstalled);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("devsecops:installable", syncInstall);
-      window.removeEventListener("devsecops:installed", onInstalled);
-    };
-  }, []);
-
-  const handleInstallApp = async () => {
-    const promptEvt = window.__devsecopsInstallPrompt;
-    if (!promptEvt) return;
-    await promptEvt.prompt();
-    const choice = await promptEvt.userChoice;
-    if (choice.outcome === "accepted") {
-      window.__devsecopsInstallPrompt = null;
-      setCanInstallApp(false);
-    }
-  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--background)] text-[var(--foreground)]">
@@ -175,16 +150,7 @@ export function DevSecOpsLanding({
           </nav>
 
           <div className="flex items-center gap-2.5">
-            {canInstallApp && (
-              <button
-                type="button"
-                onClick={() => void handleInstallApp()}
-                className="hidden items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition hover:bg-[var(--hover-bg)] sm:inline-flex"
-              >
-                <Download className="h-3.5 w-3.5 text-[var(--primary)]" />
-                Install App
-              </button>
-            )}
+            <InstallAppButton />
             <ThemeToggle compact />
             {isAuthenticated && onOpenWorkspace ? (
               <button
