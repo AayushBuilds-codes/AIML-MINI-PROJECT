@@ -2,6 +2,7 @@
 
 import { RefreshCw, Terminal } from "lucide-react";
 import type { AuditLogItem } from "@/lib/types";
+import { formatIndiaTime } from "@/lib/utils";
 
 type AuditConsoleProps = {
   logs: AuditLogItem[];
@@ -32,7 +33,7 @@ export function AuditConsole({ logs, onRefresh }: AuditConsoleProps) {
             className="flex flex-wrap items-baseline gap-2.5 rounded border border-slate-800/60 bg-slate-950/70 px-3 py-2"
           >
             <span className="text-[11px] tabular-nums text-slate-500">
-              {log.created_at ? new Date(log.created_at).toLocaleTimeString() : "--:--"}
+              {formatIndiaTime(log.created_at)}
             </span>
             <span
               className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${

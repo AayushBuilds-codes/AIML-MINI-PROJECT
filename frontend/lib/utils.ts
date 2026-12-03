@@ -5,6 +5,40 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export function parseUtcDate(iso?: string | null): Date | null {
+  if (!iso) return null;
+  const trimmed = iso.trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const parsed = new Date(hasTz ? trimmed : `${trimmed}Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatIndiaTime(iso?: string | null): string {
+  const date = parseUtcDate(iso);
+  if (!date) return "--:--";
+  const timeStr = date.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  return `${timeStr} IST`;
+}
+
+export function formatIndiaDateTime(iso?: string | null): string {
+  const date = parseUtcDate(iso);
+  if (!date) return "--";
+  return `${date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })} IST`;
+}
+
 /**
  * Computes changed line indices between original and updated source arrays using LCS.
  */

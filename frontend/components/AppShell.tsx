@@ -28,6 +28,7 @@ import type {
   AuditLogItem,
 } from "@/lib/types";
 import { api } from "@/lib/api";
+import { formatIndiaTime } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ThemeProvider";
 import { DevSecOpsLogo } from "@/components/BrandIcons";
 
@@ -511,7 +512,12 @@ export function AppShell({
                     ) : (
                       auditLogs.slice(0, 6).map((log) => (
                         <div key={log.log_id} className="rounded bg-[var(--muted)] p-2 text-[11px]">
-                          <p className="font-mono font-medium text-[var(--foreground)]">{log.action}</p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-mono font-medium text-[var(--foreground)]">{log.action}</p>
+                            <span className="font-mono text-[10px] tabular-nums text-[var(--muted-foreground)]">
+                              {formatIndiaTime(log.created_at)}
+                            </span>
+                          </div>
                           {log.details && (
                             <p className="mt-0.5 text-[var(--muted-foreground)]">{log.details}</p>
                           )}

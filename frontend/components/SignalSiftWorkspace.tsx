@@ -20,6 +20,7 @@ import {
 import { api } from "@/lib/api";
 import { VsCodeIcon } from "@/components/BrandIcons";
 import type { WorkspaceFinding, WorkspaceOverviewResponse } from "@/lib/types";
+import { parseUtcDate } from "@/lib/utils";
 
 type SignalSiftWorkspaceProps = {
   mode: "overview" | "queue" | "review";
@@ -166,10 +167,11 @@ function severityBadge(severity: string) {
 }
 
 function formatSeenTime(iso?: string | null, fallbackIdx = 0) {
-  if (!iso) {
+  const date = parseUtcDate(iso);
+  if (!date) {
     return ["12m ago", "48m ago", "3h ago", "5h ago"][fallbackIdx] || "just now";
   }
-  const diffSec = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  const diffSec = Math.max(1, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s ago`;
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;

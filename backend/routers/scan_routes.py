@@ -51,6 +51,14 @@ ALLOWED_CODE_EXTENSIONS = {
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
+def _iso_utc(dt: Optional[datetime]) -> Optional[str]:
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
+
+
 def _resolve_active_scan(db: Session, user: models.User, scan_id: Optional[int] = None) -> Optional[models.ScanSession]:
     q = db.query(models.ScanSession).filter(models.ScanSession.user_id == user.user_id)
     if scan_id is not None:
@@ -408,7 +416,7 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
             "rationale": risk.explanation,
             "cluster_status": cluster_status,
             "duplicates_count": dup_count,
-            "created_at": alert.timestamp.isoformat() if alert.timestamp else None,
+            "created_at": _iso_utc(alert.timestamp),
             "patch": {
                 "patch_id": patch.patch_id,
                 "diff": patch.diff,
@@ -441,7 +449,7 @@ def get_workspace_overview(user: models.User = Depends(auth_service.require_curr
                 "alerts_count": s.alerts_count,
                 "fixed_count": s.fixed_count,
                 "security_score": s.security_score,
-                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "created_at": _iso_utc(s.created_at),
             }
             for s in scans
         ],
@@ -479,7 +487,7 @@ def list_user_scans(user: models.User = Depends(auth_service.require_current_use
                 "security_score": s.security_score, "alerts_count": s.alerts_count, "fixed_count": s.fixed_count,
                 "scanner_used": s.scanner_used, "cache_hit": s.cache_hit, "cloud_offloaded": s.cloud_offloaded,
                 "cloud_artifact_key": s.cloud_artifact_key, "status": s.status,
-                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "created_at": _iso_utc(s.created_at),
             }
             for s in scans
         ],
@@ -1094,7 +1102,7 @@ def get_audit_logs(
                 "action": l.action,
                 "category": l.category,
                 "details": l.details,
-                "created_at": l.created_at.isoformat() if l.created_at else None,
+                "created_at": _iso_utc(l.created_at),
             }
             for l in logs
         ],

@@ -2,6 +2,7 @@
 
 import { Play, Trash2, Cloud, Cpu } from "lucide-react";
 import type { ScanSummary } from "@/lib/types";
+import { formatIndiaDateTime } from "@/lib/utils";
 
 type ScanHistoryPanelProps = {
   scans: ScanSummary[];
@@ -52,6 +53,7 @@ export function ScanHistoryPanel({
                     </div>
                     <p className="mt-0.5 font-mono text-[11px] text-slate-500">
                       {s.language} · {s.line_count} LOC · {s.scanner_used}
+                      {s.created_at ? ` · ${formatIndiaDateTime(s.created_at)}` : ""}
                     </p>
                   </td>
                   <td className="px-4 py-3 font-mono font-semibold tabular-nums text-slate-200">

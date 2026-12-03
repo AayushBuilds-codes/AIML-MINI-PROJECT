@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Upload,
   Play,
@@ -73,6 +73,25 @@ export function WorkbenchIDE({
   const [customPatchCode, setCustomPatchCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [sampleMenuOpen, setSampleMenuOpen] = useState(false);
+  const sampleMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sampleMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (sampleMenuRef.current && !sampleMenuRef.current.contains(e.target as Node)) {
+        setSampleMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSampleMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [sampleMenuOpen]);
 
   const [editorFilename, setEditorFilename] = useState("auth_service.py");
   const [editorCode, setEditorCode] = useState(
@@ -159,36 +178,55 @@ export function WorkbenchIDE({
             Live Editor
           </button>
 
-          <div className="relative">
+          <div ref={sampleMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setSampleMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
+              aria-expanded={sampleMenuOpen}
+              aria-haspopup="menu"
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                sampleMenuOpen
+                  ? "border-teal-400/50 bg-teal-500/15 text-white"
+                  : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500 hover:text-white"
+              }`}
             >
               <span>Load Sample</span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                  sampleMenuOpen ? "rotate-180 text-teal-300" : "text-slate-400"
+                }`}
+              />
             </button>
             {sampleMenuOpen && (
-              <div className="surface-elevated absolute left-0 z-30 mt-1.5 w-72 rounded-lg border-slate-700 p-1 shadow-2xl">
-                {samples.map((s) => (
-                  <button
-                    key={s.filename}
-                    onClick={async () => {
-                      setSampleMenuOpen(false);
-                      await onScanSnippet(s.filename, s.code);
-                      setCodeTab("source");
-                    }}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-teal-500/15"
-                  >
-                    <div>
-                      <p className="font-mono font-medium text-white">{s.filename}</p>
-                      <p className="text-[11px] text-slate-400">{s.title}</p>
-                    </div>
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
-                      {s.language}
-                    </span>
-                  </button>
-                ))}
+              <div
+                role="menu"
+                className="surface-elevated absolute left-0 z-30 mt-1.5 w-72 origin-top-left rounded-lg border-slate-700 p-1 shadow-2xl transition duration-150"
+              >
+                {samples.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-slate-400">No sample files available.</p>
+                ) : (
+                  samples.map((s) => (
+                    <button
+                      key={s.filename}
+                      role="menuitem"
+                      type="button"
+                      onClick={async () => {
+                        setSampleMenuOpen(false);
+                        await onScanSnippet(s.filename, s.code);
+                        setCodeTab("source");
+                      }}
+                      className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-slate-200 transition hover:bg-teal-500/15"
+                    >
+                      <div>
+                        <p className="font-mono font-medium text-white">{s.filename}</p>
+                        <p className="text-[11px] text-slate-400">{s.title}</p>
+                      </div>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-teal-300">
+                        {s.language}
+                      </span>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
