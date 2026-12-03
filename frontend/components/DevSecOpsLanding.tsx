@@ -282,9 +282,23 @@ export function DevSecOpsLanding({
       </header>
 
       <main className="flex-1">
-        {/* Hero: 2 columns on desktop, 1 column on mobile, sized so How it works peeks inside 1366x768 */}
-        <section className="border-b border-[var(--border)] bg-[var(--card)]">
-          <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+        {/* Hero: Full-bleed silicon circuit backdrop with contrast scrim, 2 columns desktop / 1 column mobile */}
+        <section className="relative overflow-hidden border-b border-[var(--border)] bg-[var(--card)]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/security-engine-bg.webp"
+            alt=""
+            aria-hidden="true"
+            width={1024}
+            height={682}
+            decoding="async"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-35 dark:opacity-55"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/95 via-white/88 to-slate-100/70 dark:from-[#070d1b]/92 dark:via-[#0a1326]/78 dark:to-[#0a1326]/45"
+          />
+          <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
             <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               {/* Left Column */}
               <div className="min-w-0 lg:col-span-6">
@@ -353,24 +367,9 @@ export function DevSecOpsLanding({
                 </ul>
               </div>
 
-              {/* Right Column: Real Before-and-After Code Patch Preview framed on silicon backdrop */}
+              {/* Right Column: Real Before-and-After Code Patch Preview */}
               <div className="min-w-0 lg:col-span-6">
-                <div className="relative min-w-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[#070d1b] p-2 shadow-sm sm:p-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/security-engine-bg.webp"
-                    alt=""
-                    aria-hidden="true"
-                    width={1024}
-                    height={682}
-                    decoding="async"
-                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#070d1b]/80 via-[#0a1328]/65 to-blue-950/60"
-                  />
-                  <div className="surface-panel relative z-10 min-w-0 overflow-hidden rounded-lg shadow-lg">
+                <div className="surface-panel min-w-0 overflow-hidden rounded-xl bg-[var(--card)]/95 shadow-xl backdrop-blur-md">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--muted)] px-3.5 py-2.5">
                     <div className="flex min-w-0 items-center gap-2">
                       <FileCode2 className="h-4 w-4 shrink-0 text-[var(--primary)]" aria-hidden="true" />
@@ -434,7 +433,6 @@ export function DevSecOpsLanding({
                         </div>
                       );
                     })}
-                  </div>
                   </div>
                 </div>
               </div>
